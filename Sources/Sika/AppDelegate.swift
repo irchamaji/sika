@@ -292,7 +292,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var out = """
         sika \(info?["CFBundleShortVersionString"] as? String ?? "dev") (\(info?["CFBundleVersion"] as? String ?? "-"))
         macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
-        status: \(s.status.rawValue)\(s.isIdentifying ? " (identifying)" : "")\(s.audioLooksBlocked ? " — AUDIO BLOCKED (permission?)" : "")
+        status: \(s.status.rawValue)\(s.isIdentifying ? " (identifying)" : "")\(s.audioLooksBlocked ? " — CAN'T HEAR THE MAC" : "")
+        System Audio Recording permission: \(engine?.audioPermission.rawValue ?? "-")
         audio level: \(String(format: "%.0f", s.levelDB)) dBFS
         track: \(s.track.map { "\($0.title) — \($0.artist) [\($0.id)] isrc=\($0.isrc ?? "-")" } ?? "none")
         position: \(String(format: "%.1f", s.position)) s, offset \(String(format: "%+.2f", s.lyricsOffset)) s

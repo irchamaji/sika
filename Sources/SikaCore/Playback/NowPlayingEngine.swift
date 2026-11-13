@@ -63,6 +63,10 @@ public final class NowPlayingEngine: @unchecked Sendable {
         public var uncertainAfterMisses = 3            // ≈30 s of no matches → .uncertain
         public var dropAfterMisses = 6                 // ≈60 s of no matches (no duration known) → forget song
         public var tickInterval: TimeInterval = 0.1
+        /// How the "can't hear your Mac" hint learns the permission status (injectable for tests).
+        public var permissionCheck: @Sendable () -> AudioCapturePermission = { AudioCapturePermission.check() }
+        public var blockedAfterDenied: TimeInterval = 3
+        public var blockedAfterUnknown: TimeInterval = 60
         public init() {}
 
         /// Back-compat shorthands.
@@ -103,6 +107,15 @@ public final class NowPlayingEngine: @unchecked Sendable {
     private var misses = 0
     private var startedAt = Date()
     private var warnedBlocked = false
+    private var permission: AudioCapturePermission = .unknown {
+        didSet { lock.withLock { _permission = permission } }
+    }
+    private var _permission: AudioCapturePermission = .unknown
+    /// Last known System Audio Recording status (for diagnostics).
+    public var audioPermission: AudioCapturePermission { lock.withLock { _permission } }
+    private var nextPermissionCheck = Date.distantPast
+    private var heardSound = false
+    private var digitalSilenceSince: Date?
     /// A user-requested re-identify is waiting for its result.
     private var userReidentifyPending = false
 
@@ -243,7 +256,7 @@ public final class NowPlayingEngine: @unchecked Sendable {
     private func tick() async {
         if let interval = lock.withLock({ () -> TimeInterval? in
             defer { pendingTrackingInterval = nil }; return pendingTrackingInterval
-        }) {
+        }), interval != scheduler.config.trackingInterval {
             scheduler.config.trackingInterval = interval
             Log.info("engine: re-match interval set to \(Int(interval))s")
         }
@@ -251,13 +264,30 @@ public final class NowPlayingEngine: @unchecked Sendable {
         let silent = ring.isSilent(at: now)
         let state = current
 
-        // Permission hint: only digital silence for 20 s.
-        let blocked = ring.levelDB <= -119 && now.timeIntervalSince(startedAt) > 20
+        // Permission hint. Pure digital silence happens both without permission AND when nothing
+        // is playing, so ask macOS for the real permission status instead of guessing from silence.
+        if ring.levelDB > -119 {
+            heardSound = true
+            digitalSilenceSince = nil
+        } else if digitalSilenceSince == nil {
+            digitalSilenceSince = now
+        }
+        if now >= nextPermissionCheck {
+            nextPermissionCheck = now.addingTimeInterval(5)
+            let p = options.permissionCheck()
+            if p != permission {
+                permission = p
+                Log.info("engine: System Audio Recording permission: \(p.rawValue)")
+            }
+        }
+        let blocked = AudioCapturePermission.looksBlocked(
+            permission, silentFor: digitalSilenceSince.map { now.timeIntervalSince($0) } ?? 0, heardSound: heardSound,
+            deniedAfter: options.blockedAfterDenied, unknownAfter: options.blockedAfterUnknown)
         if blocked != state.audioLooksBlocked {
             update { $0.audioLooksBlocked = blocked }
             if blocked && !warnedBlocked {
                 warnedBlocked = true
-                Log.info("engine: capture is pure silence. If music is playing, grant System Audio Recording " +
+                Log.info("engine: can't hear the Mac (permission \(permission.rawValue)). Grant System Audio Recording " +
                          "(System Settings → Privacy & Security → Screen & System Audio Recording).")
             }
         }
