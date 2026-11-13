@@ -1,0 +1,86 @@
+import Foundation
+
+/// LRCLIB (https://lrclib.net): free, open lyrics database. No key needed.
+public struct LRCLIBProvider: LyricsProvider {
+    public struct Entry: Decodable, Sendable {
+        public let id: Int
+        public let trackName: String?
+        public let artistName: String?
+        public let albumName: String?
+        public let duration: Double?
+        public let instrumental: Bool?
+        public let plainLyrics: String?
+        public let syncedLyrics: String?
+    }
+
+    private let session: URLSession
+    private let userAgent: String
+
+    public init(session: URLSession = .shared, userAgent: String = "sika/0.1") {
+        self.session = session
+        self.userAgent = userAgent
+    }
+
+    public func lyrics(for track: RecognizedTrack) async throws -> Lyrics? {
+        let title = Self.cleanTitle(track.title), artist = Self.primaryArtist(track.artist)
+        var entries = try await search([.init(name: "track_name", value: title),
+                                        .init(name: "artist_name", value: artist)])
+        if entries.isEmpty {
+            entries = try await search([.init(name: "q", value: "\(title) \(artist)")])
+        }
+        guard let best = Self.best(entries, title: track.title, artist: track.artist) else { return nil }
+        return Lyrics(source: "LRCLIB #\(best.id) (\(best.artistName ?? "?") — \(best.trackName ?? "?"))",
+                      lines: best.syncedLyrics.map(LRCParser.parse) ?? [],
+                      plain: best.plainLyrics,
+                      instrumental: best.instrumental ?? false,
+                      duration: best.duration)
+    }
+
+    private func search(_ items: [URLQueryItem]) async throws -> [Entry] {
+        var c = URLComponents(string: "https://lrclib.net/api/search")!
+        c.queryItems = items
+        var req = URLRequest(url: c.url!)
+        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        req.timeoutInterval = 15
+        let (data, _) = try await session.data(for: req)
+        return try JSONDecoder().decode([Entry].self, from: data)
+    }
+
+    // MARK: Ranking (pure, unit-tested)
+
+    static func best(_ entries: [Entry], title: String, artist: String) -> Entry? {
+        entries.enumerated().max { a, b in
+            let sa = score(a.element, title, artist), sb = score(b.element, title, artist)
+            return sa != sb ? sa < sb : a.offset > b.offset    // tie → keep the earlier (API order)
+        }?.element
+    }
+
+    static func score(_ e: Entry, _ title: String, _ artist: String) -> Double {
+        var s = 0.0
+        if e.syncedLyrics?.isEmpty == false { s += 10 }
+        if norm(e.trackName ?? "") == norm(cleanTitle(title)) { s += 5 }
+        if norm(e.artistName ?? "").contains(norm(primaryArtist(artist))) { s += 3 }
+        return s
+    }
+
+    /// Lowercased, accents removed, letters and digits only.
+    public static func norm(_ s: String) -> String {
+        s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .filter { $0.isLetter || $0.isNumber }
+    }
+
+    /// "Song (feat. X) [Remastered]" → "Song"
+    public static func cleanTitle(_ t: String) -> String {
+        t.replacingOccurrences(of: #"\s*[\(\[].*?[\)\]]"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    /// "A & B feat. C" → "A"
+    public static func primaryArtist(_ a: String) -> String {
+        var r = a
+        for sep in [" feat. ", " ft. ", " & ", ", ", " x ", " X "] {
+            if let rg = r.range(of: sep) { r = String(r[..<rg.lowerBound]) }
+        }
+        return r.trimmingCharacters(in: .whitespaces)
+    }
+}
