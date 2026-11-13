@@ -267,6 +267,16 @@ struct StaticLyrics: LyricsProvider {
         return cond()
     }
 
+    /// True if `cond` holds for the whole of `duration`.
+    func stays(_ duration: TimeInterval, _ cond: () -> Bool) async -> Bool {
+        let end = Date().addingTimeInterval(duration)
+        while Date() < end {
+            if !cond() { return false }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return cond()
+    }
+
     func makeEngine(_ rec: Recognizer, lyrics: LyricsProvider = StaticLyrics(), paths: AppPaths = tempPaths(),
                     options: NowPlayingEngine.Options? = nil) -> (NowPlayingEngine, FakeSource) {
         let src = FakeSource()
@@ -287,6 +297,30 @@ struct StaticLyrics: LyricsProvider {
         #expect(await waitUntil(3) { engine.snapshot.track?.id == "B" })
         #expect(rec.calls >= 6)
         #expect(engine.history?.all.map(\.track.id) == ["B", "A"])
+        engine.stop()
+    }
+
+    @Test func oneOffMatchAtAnotherPartOfTheSongDoesNotMoveTheLyrics() async throws {
+        // Shazam places one clip 30 s later (a repeated chorus), then agrees with the clock again.
+        let rec = ScriptedRecognizer([.match(track("A", offset: 10)), .match(track("A", offset: 40)),
+                                      .match(track("A", offset: 10))])
+        let (engine, src) = makeEngine(rec)
+        try engine.start()
+        src.push(melody(seconds: 5))                     // position ≈ 15
+        #expect(await waitUntil(3) { engine.snapshot.track?.id == "A" })
+        #expect(await stays(1.0) { engine.snapshot.position < 20 })
+        #expect(rec.calls >= 3)
+        engine.stop()
+    }
+
+    @Test func jumpHeardTwiceInARowMovesTheLyrics() async throws {
+        // A real seek: every match after the first puts the song 30 s later.
+        let rec = ScriptedRecognizer([.match(track("A", offset: 10)), .match(track("A", offset: 40))])
+        let (engine, src) = makeEngine(rec)
+        try engine.start()
+        src.push(melody(seconds: 5))
+        #expect(await waitUntil(3) { engine.snapshot.position > 40 })
+        #expect(abs(engine.snapshot.position - 45) < 1.5)
         engine.stop()
     }
 

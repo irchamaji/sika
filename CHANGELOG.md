@@ -13,7 +13,7 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 > fact, one per milestone commit. Those app bundles still report version
 > `0.1` with the commit hash as build number.
 
-## [Unreleased]
+## [0.4.0+5] - 2026-11-14
 
 ### Changed
 - The app reports its real version and a numeric build number (from
@@ -36,8 +36,8 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
   default (Settings → General); `sika-cli media` shows what Windows reports.
 
 ### Fixed
-- Windows: lyrics no longer jump back and forth in the middle of a song. A
-  re-match that puts the song somewhere else (Shazam sometimes places a clip
+- Lyrics no longer jump back and forth in the middle of a song (Mac and
+  Windows). A re-match that puts the song somewhere else (Shazam sometimes places a clip
   at a repeated part, e.g. 15 s off) only moves the lyrics when the next match,
   3 s later, agrees; corrections of up to 1 s still apply at once.
 

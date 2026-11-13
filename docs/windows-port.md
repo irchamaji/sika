@@ -141,6 +141,7 @@ Dev loop:
 Settled (2026-11-13):
 - **No menu-bar lyrics and no "all virtual desktops"** on Windows: accepted. Tray icon + menu + tooltip, and the floating panel, are enough.
 - **Separate code base in C#** (§4). The C# tests mirror the Swift tests case for case and share the signature golden hash (a shared `fixtures/` folder turned out unnecessary).
+  C#-only tests (Windows-only features, no Swift twin): `MediaControlsSongChangeReidentifiesAndSwitchesOnOneMatch`, `QuietPassageKeepsTheClockRunningWhileTheSameItemPlays` (the media-controls hint). The resync rule (`OneOffMatchAtAnotherPartOfTheSongDoesNotMoveTheLyrics`, `JumpHeardTwiceInARowMovesTheLyrics`) is in both since build 5.
 - **No global hotkeys** on Windows (no Shortcuts tab either).
 - **A separate Windows PC** for running and testing, with **Claude Code running on that PC** and the repo pulled from GitHub (§3.6, §6). Not SSH from the Mac.
 - **Windows 11 only** (22H2+); no Windows 10 support.

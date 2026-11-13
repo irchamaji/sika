@@ -58,6 +58,10 @@ public final class NowPlayingEngine: @unchecked Sendable {
         public var trackingClipSeconds: Double = 7
         public var silenceThresholdDB: Double = -50
         public var seekThreshold: Double = 0.7         // |drift| above this is logged as a seek/resync
+        /// A re-match within this many seconds of the lyrics clock corrects it at once. A bigger jump must be
+        /// heard twice in a row first: Shazam sometimes places a clip at a repeated part of the song (e.g. 15 s
+        /// off), and one such match must not move the lyrics.
+        public var maxDirectCorrection: Double = 1.0
         public var freshWindow: TimeInterval = 30      // after silence, a new song is accepted on 1 match
         public var trackEndGrace: Double = 8           // position past lyrics duration → song over
         public var uncertainAfterMisses = 3            // ≈30 s of no matches → .uncertain
@@ -104,6 +108,8 @@ public final class NowPlayingEngine: @unchecked Sendable {
     private var wasSilent = true
     private var resumedAt: Date?
     private var trackSince = Date.distantPast
+    /// A re-match put the song somewhere else; jump there only if the next match agrees.
+    private var resyncCandidate: (position: Double, at: Date)?
     private var misses = 0
     private var startedAt = Date()
     private var warnedBlocked = false
@@ -328,7 +334,7 @@ public final class NowPlayingEngine: @unchecked Sendable {
 
         // Schedule a recognition
         let phase: RecognitionScheduler.Phase =
-            state.track == nil ? .searching : (switcher.isConfirming ? .confirming : .tracking(since: trackSince))
+            state.track == nil ? .searching : (switcher.isConfirming || resyncCandidate != nil ? .confirming : .tracking(since: trackSince))
         let forced = lock.withLock { reidentifyRequested }
         if forced { userReidentifyPending = true }
         publishIdentifying(silent: silent)
@@ -377,11 +383,24 @@ public final class NowPlayingEngine: @unchecked Sendable {
             let posAtClipEnd = t.offset + clipLength
             switch switcher.decide(t, freshAfterSilence: fresh) {
             case .sameTrack:
-                let drift = posAtClipEnd - clock.position(at: clipEnd)
-                if abs(drift) > options.seekThreshold {
-                    Log.info(String(format: "engine: resync %+.1fs → %.1fs", drift, posAtClipEnd))
+                let lyricsAt = clock.position(at: clipEnd)
+                let drift = posAtClipEnd - lyricsAt
+                if abs(drift) <= options.maxDirectCorrection {
+                    if abs(drift) > options.seekThreshold {
+                        Log.info(String(format: "engine: resync %+.1fs → %.1fs", drift, posAtClipEnd))
+                    }
+                    clock.set(posAtClipEnd, at: clipEnd)
+                    resyncCandidate = nil
+                } else if let c = resyncCandidate,
+                          abs(posAtClipEnd - (c.position + clipEnd.timeIntervalSince(c.at))) <= options.maxDirectCorrection {
+                    Log.info(String(format: "engine: resync %+.1fs → %.1fs (heard twice)", drift, posAtClipEnd))
+                    clock.set(posAtClipEnd, at: clipEnd)
+                    resyncCandidate = nil
+                } else {
+                    Log.info(String(format: "engine: match puts the song at %.1fs, lyrics are at %.1fs (%+.1fs); "
+                                    + "checking again before moving", posAtClipEnd, lyricsAt, drift))
+                    resyncCandidate = (posAtClipEnd, clipEnd)
                 }
-                clock.set(posAtClipEnd, at: clipEnd)
                 if current.status == .uncertain { update { $0.status = .tracking } }
             case .pending(let c):
                 Log.info("engine: heard \(c.title) — \(c.artist) once; confirming before switching")
@@ -389,6 +408,7 @@ public final class NowPlayingEngine: @unchecked Sendable {
                 clock.set(posAtClipEnd, at: clipEnd)
                 trackSince = Date()
                 resumedAt = nil                              // the fresh window is used up
+                resyncCandidate = nil
                 let p = prefs?[t.id] ?? TrackPrefs()
                 update {
                     $0.track = t; $0.lyrics = nil; $0.lineIndex = nil; $0.status = .tracking
@@ -403,6 +423,7 @@ public final class NowPlayingEngine: @unchecked Sendable {
         case .noMatch(let retryAfter):
             scheduler.didSucceed(retryAfter: retryAfter, now: Date())
             switcher.noMatch()
+            resyncCandidate = nil                            // "twice in a row" means in a row
             misses += 1
             let state = current
             Log.info("engine: no match (\(misses) in a row)" +
@@ -426,6 +447,7 @@ public final class NowPlayingEngine: @unchecked Sendable {
         switcher.reset()
         clock = PlaybackClock()
         misses = 0
+        resyncCandidate = nil
         resumedAt = Date()                 // treat what comes next as a fresh song
         scheduler.soundResumed()
         update {
