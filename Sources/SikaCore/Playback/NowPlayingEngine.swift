@@ -193,10 +193,33 @@ public final class NowPlayingEngine: @unchecked Sendable {
         Log.info(String(format: "engine: lyrics offset %+.2fs for %@", newValue, id))
     }
 
-    public func resetOffset() {
+    public func resetOffset() { setOffset(0) }
+
+    /// Set the current song's lyrics offset to an exact value (saved per song).
+    public func setOffset(_ seconds: Double) {
         guard let id = current.track?.id else { return }
-        prefs?.update(id) { $0.lyricsOffset = 0 }
-        update { $0.lyricsOffset = 0 }
+        let value = LyricsTiming.rounded(seconds)
+        prefs?.update(id) { $0.lyricsOffset = value }
+        update { $0.lyricsOffset = value }
+        Log.info(String(format: "engine: lyrics offset set to %+.2fs for %@", value, id))
+    }
+
+    /// "This line is being sung right now": shift the timing so `index` becomes the current line.
+    public func syncToLine(_ index: Int) {
+        let s = snapshot
+        guard let lyrics = s.lyrics, lyrics.lines.indices.contains(index), s.track != nil else { return }
+        setOffset(LyricsTiming.offset(toShow: lyrics.lines[index].time, at: s.position))
+    }
+
+    /// Use these lyrics for the current song from now on (e.g. picked from LRCLIB candidates).
+    /// Saved in the lyrics cache, so they're used again next time the song plays.
+    public func useLyrics(_ lyrics: Lyrics) {
+        guard let id = current.track?.id else { return }
+        lyricsCache?.put(id, lyrics)
+        let withPron = lyrics.withPronunciation()
+        let userInstrumental = prefs?[id].instrumental ?? false
+        update { $0.lyrics = withPron; $0.lineIndex = nil; $0.isInstrumental = userInstrumental || lyrics.instrumental }
+        Log.info("engine: using lyrics \(lyrics.source) for \(id)")
     }
 
     /// Mark/unmark the current song as instrumental (saved per song).

@@ -5,18 +5,27 @@ import SwiftUI
 
 /// The Settings window (⌘,). A plain NSWindow hosting SwiftUI, since the app has no SwiftUI App scene.
 final class SettingsWindowController {
+    enum Tab: Hashable { case general, panel, shortcuts, about }
+    final class Selection: ObservableObject { @Published var tab: Tab = .general }
+
     private var window: NSWindow?
     private let settings: AppSettings
     private let paths: AppPaths
+    private let selection = Selection()
+    /// Builds the diagnostics text (set by AppDelegate).
+    var diagnostics: () -> String = { "" }
 
     init(settings: AppSettings, paths: AppPaths) {
         self.settings = settings
         self.paths = paths
     }
 
-    func show() {
+    func show(_ tab: Tab? = nil) {
+        if let tab { selection.tab = tab }
         if window == nil {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(settings: settings, paths: paths)))
+            let view = SettingsView(settings: settings, paths: paths, selection: selection,
+                                    diagnostics: { [weak self] in self?.diagnostics() ?? "" })
+            let w = NSWindow(contentViewController: NSHostingController(rootView: view))
             w.title = "sika Settings"
             w.styleMask = [.titled, .closable]
             w.isReleasedWhenClosed = false
@@ -31,15 +40,17 @@ final class SettingsWindowController {
 struct SettingsView: View {
     @ObservedObject var settings: AppSettings
     let paths: AppPaths
+    @ObservedObject var selection: SettingsWindowController.Selection
+    let diagnostics: () -> String
 
     var body: some View {
-        TabView {
-            GeneralTab(settings: settings).tabItem { Label("General", systemImage: "gearshape") }
-            PanelTab(settings: settings).tabItem { Label("Lyrics Panel", systemImage: "text.bubble") }
-            ShortcutsTab().tabItem { Label("Shortcuts", systemImage: "keyboard") }
-            AboutTab(paths: paths).tabItem { Label("About", systemImage: "info.circle") }
+        TabView(selection: $selection.tab) {
+            GeneralTab(settings: settings).tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsWindowController.Tab.general)
+            PanelTab(settings: settings).tabItem { Label("Lyrics Panel", systemImage: "text.bubble") }.tag(SettingsWindowController.Tab.panel)
+            ShortcutsTab().tabItem { Label("Shortcuts", systemImage: "keyboard") }.tag(SettingsWindowController.Tab.shortcuts)
+            AboutTab(paths: paths, diagnostics: diagnostics).tabItem { Label("About", systemImage: "info.circle") }.tag(SettingsWindowController.Tab.about)
         }
-        .frame(width: 520, height: 420)
+        .frame(width: 560, height: 640)
         .padding(.top, 8)
     }
 }
@@ -95,35 +106,91 @@ private struct PanelTab: View {
     @ObservedObject var settings: AppSettings
 
     var body: some View {
-        Form {
-            Section("Show") {
-                Toggle("Show the lyrics panel", isOn: $settings.panelVisible)
-                Toggle("Show the next line", isOn: $settings.panelShowNextLine)
-                Toggle("Show pronunciation under Japanese / Korean / Chinese lines", isOn: $settings.panelShowPronunciation)
-                Toggle("Hide when music pauses", isOn: $settings.panelHideWhenPaused)
-                Toggle("Click-through (the panel ignores the mouse)", isOn: $settings.panelClickThrough)
+        VStack(spacing: 0) {
+            PanelLivePreview(settings: settings)
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+            Form {
+                Section("Text") {
+                    LabeledContent("Size") {
+                        HStack {
+                            Slider(value: $settings.panelFontSize, in: 14...56, step: 1)
+                            Text("\(Int(settings.panelFontSize)) pt").monospacedDigit().frame(width: 44, alignment: .trailing)
+                        }
+                    }
+                    Picker("Font", selection: $settings.panelFontDesign) {
+                        ForEach(AppSettings.PanelFontDesign.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    Toggle("Bold", isOn: $settings.panelBold)
+                    ColorPicker("Current line", selection: $settings.panelTextColor, supportsOpacity: false)
+                    ColorPicker("Next line & pronunciation", selection: $settings.panelSecondaryColor, supportsOpacity: false)
+                    Picker("Alignment", selection: $settings.panelAlignment) {
+                        ForEach(AppSettings.PanelAlignment.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Section("Background") {
+                    Picker("Style", selection: $settings.panelBackground) {
+                        ForEach(AppSettings.PanelBackground.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    ColorPicker("Colour", selection: $settings.panelBackgroundColor, supportsOpacity: false)
+                        .disabled(settings.panelBackground == .none)
+                    LabeledContent("Opacity") {
+                        HStack {
+                            Slider(value: $settings.panelBackgroundOpacity, in: 0...1)
+                            Text("\(Int(settings.panelBackgroundOpacity * 100))%").monospacedDigit().frame(width: 44, alignment: .trailing)
+                        }
+                    }
+                    .disabled(settings.panelBackground == .none)
+                }
+                Section("Behaviour") {
+                    Toggle("Show the lyrics panel", isOn: $settings.panelVisible)
+                    Toggle("Show the next line", isOn: $settings.panelShowNextLine)
+                    Toggle("Show pronunciation under Japanese / Korean / Chinese lines", isOn: $settings.panelShowPronunciation)
+                    Toggle("Show controls when the pointer is over the panel", isOn: $settings.panelShowControls)
+                    Toggle("Hide when music pauses", isOn: $settings.panelHideWhenPaused)
+                    Toggle("Click-through (the panel ignores the mouse)", isOn: $settings.panelClickThrough)
+                }
+                Section {
+                    Button("Reset Appearance") { settings.resetPanelAppearance() }
+                    Text("Drag the panel to move it. Drag any edge, or the bottom-right corner, to resize.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
-            Section("Look") {
-                HStack {
-                    Text("Text size")
-                    Slider(value: $settings.panelFontSize, in: 14...48, step: 1)
-                    Text("\(Int(settings.panelFontSize))").monospacedDigit().frame(width: 28)
-                }
-                Toggle("Bold", isOn: $settings.panelBold)
-                ColorPicker("Text colour", selection: $settings.panelTextColor, supportsOpacity: false)
-                Picker("Background", selection: $settings.panelBackground) {
-                    ForEach(AppSettings.PanelBackground.allCases) { Text($0.label).tag($0) }
-                }
-                Picker("Alignment", selection: $settings.panelAlignment) {
-                    ForEach(AppSettings.PanelAlignment.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-            }
-            Text("Drag the panel to move it and drag its edges to resize. Hover it for quick controls.")
-                .font(.caption).foregroundStyle(.secondary)
+            .formStyle(.grouped)
         }
-        .formStyle(.grouped)
     }
+}
+
+/// The real panel view with sample lyrics, over a colourful backdrop so transparency is visible.
+private struct PanelLivePreview: View {
+    @ObservedObject var settings: AppSettings
+    @StateObject private var model = PanelModel()
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [.orange, .pink, .purple, .teal], startPoint: .topLeading, endPoint: .bottomTrailing)
+            LyricsPanelView(model: model, settings: settings,
+                            actions: PanelActions(reidentify: {}, earlier: {}, later: {}, hide: {}, openPrivacySettings: {}))
+                .padding(14)
+        }
+        .frame(height: max(120, settings.panelFontSize * 4.6))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .onAppear { model.content = Self.sample }
+    }
+
+    static let sample: PanelContent? = {
+        var np = NowPlaying()
+        np.status = .tracking
+        np.track = RecognizedTrack(id: "preview", title: "夜に駆ける", artist: "YOASOBI", album: nil, isrc: nil,
+                                   artworkURL: nil, offset: 0)
+        np.lyrics = Lyrics(source: "preview", lines: LRCParser.parse("[00:01]沈むように溶けてゆくように\n[00:09]二人だけの空が広がる夜に"),
+                           plain: nil).withPronunciation()
+        np.lineIndex = 0
+        return PanelContent.make(for: np, songShownAt: nil)
+    }()
 }
 
 private struct ShortcutsTab: View {
@@ -143,6 +210,9 @@ private struct ShortcutsTab: View {
 
 private struct AboutTab: View {
     let paths: AppPaths
+    let diagnostics: () -> String
+    @State private var copied = false
+
     var body: some View {
         Form {
             Section("sika") {
@@ -158,6 +228,15 @@ private struct AboutTab: View {
             Section("Permission") {
                 Button("Open Screen & System Audio Recording Settings") { PrivacySettings.open() }
                 Text("sika needs “System Audio Recording” to hear what your Mac plays.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Troubleshooting") {
+                Button(copied ? "Copied ✓" : "Copy Diagnostics") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(diagnostics(), forType: .string)
+                    copied = true
+                }
+                Text("Copies the app state and the last 80 log lines. No audio is ever included.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

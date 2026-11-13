@@ -39,6 +39,31 @@ final class AppSettings: ObservableObject {
     @Published var panelAlignment: PanelAlignment { didSet { d.set(panelAlignment.rawValue, forKey: "panelAlignment") } }
     @Published var panelClickThrough: Bool { didSet { d.set(panelClickThrough, forKey: "panelClickThrough") } }
     @Published var panelHideWhenPaused: Bool { didSet { d.set(panelHideWhenPaused, forKey: "panelHideWhenPaused") } }
+    /// Colour of the next line and the pronunciation.
+    @Published var panelSecondaryColor: Color { didSet { d.set(panelSecondaryColor.hex, forKey: "panelSecondaryColor") } }
+    @Published var panelBackgroundColor: Color { didSet { d.set(panelBackgroundColor.hex, forKey: "panelBackgroundColor") } }
+    /// 0 = fully transparent, 1 = opaque. Applies to the blur and solid backgrounds.
+    @Published var panelBackgroundOpacity: Double { didSet { d.set(panelBackgroundOpacity, forKey: "panelBackgroundOpacity") } }
+    @Published var panelFontDesign: PanelFontDesign { didSet { d.set(panelFontDesign.rawValue, forKey: "panelFontDesign") } }
+    /// The small buttons that appear when the pointer is over the panel.
+    @Published var panelShowControls: Bool { didSet { d.set(panelShowControls, forKey: "panelShowControls") } }
+
+    enum PanelFontDesign: String, CaseIterable, Identifiable {
+        case rounded, standard, serif, monospaced
+        var id: String { rawValue }
+        var label: String { ["rounded": "Rounded", "standard": "Default", "serif": "Serif", "monospaced": "Mono"][rawValue]! }
+        var design: Font.Design {
+            switch self { case .rounded: .rounded; case .standard: .default; case .serif: .serif; case .monospaced: .monospaced }
+        }
+    }
+
+    /// Back to the default look (keeps size and position of the panel window).
+    func resetPanelAppearance() {
+        panelFontSize = 24; panelBold = true; panelFontDesign = .rounded
+        panelTextColor = .white; panelSecondaryColor = Color(hex: "#D9D9D9")!
+        panelBackground = .blur; panelBackgroundColor = .black; panelBackgroundOpacity = 0.55
+        panelAlignment = .center
+    }
 
     private init() {
         let ud = UserDefaults.standard
@@ -58,6 +83,11 @@ final class AppSettings: ObservableObject {
         panelAlignment = PanelAlignment(rawValue: ud.string(forKey: "panelAlignment") ?? "") ?? .center
         panelClickThrough = bool("panelClickThrough", false)
         panelHideWhenPaused = bool("panelHideWhenPaused", true)
+        panelSecondaryColor = Color(hex: ud.string(forKey: "panelSecondaryColor") ?? "") ?? Color(hex: "#D9D9D9")!
+        panelBackgroundColor = Color(hex: ud.string(forKey: "panelBackgroundColor") ?? "") ?? .black
+        panelBackgroundOpacity = dbl("panelBackgroundOpacity", 0.55)
+        panelFontDesign = PanelFontDesign(rawValue: ud.string(forKey: "panelFontDesign") ?? "") ?? .rounded
+        panelShowControls = bool("panelShowControls", true)
     }
 }
 

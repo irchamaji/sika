@@ -9,6 +9,8 @@ struct PanelActions {
     var later: () -> Void
     var hide: () -> Void
     var openPrivacySettings: () -> Void
+    var openSettings: () -> Void = {}
+    var openLyricsWindow: () -> Void = {}
 }
 
 final class PanelModel: ObservableObject {
@@ -41,16 +43,25 @@ final class LyricsPanelController {
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
         panel.isMovableByWindowBackground = true
-        panel.minSize = NSSize(width: 320, height: 70)
+        panel.acceptsMouseMovedEvents = true
+        panel.minSize = NSSize(width: 280, height: 64)
         panel.isReleasedWhenClosed = false
 
         let container = PanelContainerView(model: model)
-        let lyrics = DraggableHostingView(rootView: LyricsPanelView(model: model, settings: settings, actions: actions))
-        let controls = NSHostingView(rootView: PanelControlsView(model: model, actions: actions))
-        container.install(lyrics: lyrics, controls: controls)
+        let lyrics = FirstClickHostingView(rootView: LyricsPanelView(model: model, settings: settings, actions: actions))
+        let controls = FirstClickHostingView(rootView: PanelControlsView(model: model, settings: settings, actions: actions))
+        let mouse = PanelMouseView()
+        // Clicks go through to the buttons (when shown) and to the permission button; everywhere else drags.
+        mouse.passThrough = { [weak model, weak controls, weak settings] point in
+            guard let model else { return false }
+            if model.content?.needsPermission == true { return true }
+            guard let controls, settings?.panelShowControls == true, model.hovering else { return false }
+            return controls.frame.insetBy(dx: -4, dy: -4).contains(point)
+        }
+        container.install(lyrics: lyrics, controls: controls, mouse: mouse)
         panel.contentView = container
 
-        // Remember where the user put it; default: bottom centre of the main screen.
+        // Remember where the user put it and how big; default: bottom centre of the main screen.
         if !panel.setFrameUsingName("sikaLyricsPanel"), let screen = NSScreen.main {
             let f = screen.visibleFrame
             panel.setFrame(NSRect(x: f.midX - 380, y: f.minY + 80, width: 760, height: 150), display: false)
@@ -98,12 +109,12 @@ final class LyricsPanelController {
 
 // MARK: - AppKit plumbing
 
-/// Lets you drag the panel by its lyrics.
-final class DraggableHostingView<Content: View>: NSHostingView<Content> {
-    override var mouseDownCanMoveWindow: Bool { true }
+/// The panel never becomes key, so every click is a "first click"; accept it instead of ignoring it.
+final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// Hosts the lyrics (fills the panel) and the hover controls (top-right, on top).
+/// Hosts the lyrics (fills the panel), the hover controls (top-right) and the resize edges (on top).
 /// Tracks hover itself (.activeAlways) because the panel never becomes key.
 final class PanelContainerView: NSView {
     private let model: PanelModel
@@ -115,15 +126,19 @@ final class PanelContainerView: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func install(lyrics: NSView, controls: NSView) {
-        for v in [lyrics, controls] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
+    func install(lyrics: NSView, controls: NSView, mouse resizer: NSView) {
+        for v in [lyrics, controls, resizer] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         NSLayoutConstraint.activate([
             lyrics.leadingAnchor.constraint(equalTo: leadingAnchor),
             lyrics.trailingAnchor.constraint(equalTo: trailingAnchor),
             lyrics.topAnchor.constraint(equalTo: topAnchor),
             lyrics.bottomAnchor.constraint(equalTo: bottomAnchor),
-            controls.topAnchor.constraint(equalTo: topAnchor, constant: 6),
-            controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            controls.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            resizer.leadingAnchor.constraint(equalTo: leadingAnchor),
+            resizer.trailingAnchor.constraint(equalTo: trailingAnchor),
+            resizer.topAnchor.constraint(equalTo: topAnchor),
+            resizer.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
     }
 
@@ -138,6 +153,117 @@ final class PanelContainerView: NSView {
 
     override func mouseEntered(with event: NSEvent) { withAnimation(.easeOut(duration: 0.15)) { model.hovering = true } }
     override func mouseExited(with event: NSEvent) { withAnimation(.easeOut(duration: 0.3)) { model.hovering = false } }
+}
+
+/// All mouse handling for the borderless panel, on top of everything:
+/// - edges and the bottom-right grip → resize (macOS gives borderless windows no resize edges);
+/// - anywhere else → move the panel (native `performDrag`);
+/// - except where `passThrough` says a button should get the click.
+final class PanelMouseView: NSView {
+    var passThrough: (NSPoint) -> Bool = { _ in false }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }      // we move it ourselves
+    private struct Edges: OptionSet {
+        let rawValue: Int
+        static let left = Edges(rawValue: 1), right = Edges(rawValue: 2)
+        static let top = Edges(rawValue: 4), bottom = Edges(rawValue: 8)
+    }
+
+    private let band: CGFloat = 7
+    private let corner: CGFloat = 22           // bigger target at the bottom-right grip
+    private var dragEdges: Edges = []
+    private var startFrame = NSRect.zero
+    private var startMouse = NSPoint.zero
+    private var tracking: NSTrackingArea?
+
+    private func edges(at p: NSPoint) -> Edges {
+        var e: Edges = []
+        if p.x <= band { e.insert(.left) }
+        if p.x >= bounds.width - band { e.insert(.right) }
+        if p.y <= band { e.insert(.bottom) }                 // AppKit: y grows upwards
+        if p.y >= bounds.height - band { e.insert(.top) }
+        if p.x >= bounds.width - corner && p.y <= corner { e = [.right, .bottom] }
+        return e
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let sv = superview else { return nil }
+        let p = convert(point, from: sv)
+        guard bounds.contains(p) else { return nil }
+        if !edges(at: p).isEmpty { return self }              // resize wins, even over buttons
+        return passThrough(point) ? nil : self               // `point` is in the container's coordinates
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let t = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                               owner: self, userInfo: nil)
+        addTrackingArea(t)
+        tracking = t
+    }
+
+    override func mouseMoved(with event: NSEvent) { cursor(for: edges(at: convert(event.locationInWindow, from: nil))).set() }
+    override func mouseExited(with event: NSEvent) { if dragEdges.isEmpty { NSCursor.arrow.set() } }
+
+    private func cursor(for e: Edges) -> NSCursor {
+        if #available(macOS 15.0, *) {
+            let pos: NSCursor.FrameResizePosition? = switch e {
+                case [.left]: .left
+                case [.right]: .right
+                case [.top]: .top
+                case [.bottom]: .bottom
+                case [.left, .top]: .topLeft
+                case [.right, .top]: .topRight
+                case [.left, .bottom]: .bottomLeft
+                case [.right, .bottom]: .bottomRight
+                default: nil
+            }
+            if let pos { return NSCursor.frameResize(position: pos, directions: .all) }
+            return .arrow
+        }
+        if e.contains(.left) || e.contains(.right) { return .resizeLeftRight }
+        if e.contains(.top) || e.contains(.bottom) { return .resizeUpDown }
+        return .arrow
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let window else { return }
+        dragEdges = edges(at: convert(event.locationInWindow, from: nil))
+        if dragEdges.isEmpty {
+            // Move: AppKit runs the drag (snapping, screen edges) until the mouse goes up.
+            window.performDrag(with: event)
+            window.saveFrame(usingName: "sikaLyricsPanel")
+            return
+        }
+        startFrame = window.frame
+        startMouse = NSEvent.mouseLocation
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let window, !dragEdges.isEmpty else { return }
+        let now = NSEvent.mouseLocation
+        let dx = now.x - startMouse.x, dy = now.y - startMouse.y
+        let minW = window.minSize.width, minH = window.minSize.height
+        var f = startFrame
+        if dragEdges.contains(.right) { f.size.width = max(minW, startFrame.width + dx) }
+        if dragEdges.contains(.left) {
+            f.size.width = max(minW, startFrame.width - dx)
+            f.origin.x = startFrame.maxX - f.width
+        }
+        if dragEdges.contains(.top) { f.size.height = max(minH, startFrame.height + dy) }
+        if dragEdges.contains(.bottom) {
+            f.size.height = max(minH, startFrame.height - dy)
+            f.origin.y = startFrame.maxY - f.height
+        }
+        window.setFrame(f, display: true)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        dragEdges = []
+        window?.saveFrame(usingName: "sikaLyricsPanel")
+    }
 }
 
 struct VisualEffectBackground: NSViewRepresentable {
@@ -160,29 +286,34 @@ struct LyricsPanelView: View {
 
     var body: some View {
         ZStack {
-            background
+            PanelBackgroundView(settings: settings)
             if let c = model.content {
                 content(c)
                     .id(c.animationKey)
                     .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 8)),
                                             removal: .opacity.combined(with: .offset(y: -8))))
             }
+            // Resize grip hint (the actual resizing is PanelMouseView, on top).
+            if settings.panelShowControls {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .padding(7)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .opacity(model.hovering ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
         }
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .opacity(model.content?.dimmed == true ? 0.55 : 1)
     }
 
-    @ViewBuilder private var background: some View {
-        switch settings.panelBackground {
-        case .blur: VisualEffectBackground()
-        case .solid: Color.black.opacity(0.7)
-        case .none: Color.clear
-        }
-    }
-
     private var size: CGFloat { CGFloat(settings.panelFontSize) }
-    /// Without a background, a shadow keeps text readable on any wallpaper.
-    private var shadow: Color { settings.panelBackground == .none ? .black.opacity(0.8) : .clear }
+    private var design: Font.Design { settings.panelFontDesign.design }
+    /// With little or no background, a shadow keeps text readable on any wallpaper.
+    private var shadow: Color {
+        settings.panelBackground == .none || settings.panelBackgroundOpacity < 0.25 ? .black.opacity(0.8) : .clear
+    }
 
     @ViewBuilder private func content(_ c: PanelContent) -> some View {
         VStack(alignment: settings.panelAlignment.horizontal, spacing: size * 0.18) {
@@ -191,31 +322,30 @@ struct LyricsPanelView: View {
                 ScrollingLyricsView(lines: c.lines, settings: settings)
             case .title:
                 Text(c.primary)
-                    .font(.system(size: c.style == .title ? size * 0.85 : size,
-                                  weight: settings.panelBold ? .bold : .medium, design: .rounded))
+                    .font(.system(size: size * 0.85, weight: settings.panelBold ? .bold : .medium, design: design))
                     .foregroundStyle(settings.panelTextColor)
                     .lineLimit(2)
                 if let s = c.secondary, !s.isEmpty {
                     Text(s)
-                        .font(.system(size: size * 0.55, weight: .medium, design: .rounded))
-                        .foregroundStyle(settings.panelTextColor.opacity(0.8))
+                        .font(.system(size: size * 0.55, weight: .medium, design: design))
+                        .foregroundStyle(settings.panelSecondaryColor)
                         .lineLimit(2)
                 }
                 if let n = c.next {
                     Text(n)
-                        .font(.system(size: size * 0.55, weight: .regular, design: .rounded))
-                        .foregroundStyle(settings.panelTextColor.opacity(0.45))
+                        .font(.system(size: size * 0.55, weight: .regular, design: design))
+                        .foregroundStyle(settings.panelSecondaryColor.opacity(0.6))
                         .lineLimit(1)
                 }
             case .status:
                 Label(c.primary, systemImage: c.needsPermission ? "speaker.slash" : "waveform")
-                    .font(.system(size: size * 0.6, weight: .semibold, design: .rounded))
-                    .foregroundStyle(settings.panelTextColor.opacity(0.85))
+                    .font(.system(size: size * 0.6, weight: .semibold, design: design))
+                    .foregroundStyle(settings.panelTextColor.opacity(0.9))
                 if let s = c.secondary {
                     if c.needsPermission {
                         Button(s, action: actions.openPrivacySettings).controlSize(.large)
                     } else {
-                        Text(s).font(.system(size: size * 0.45)).foregroundStyle(settings.panelTextColor.opacity(0.6))
+                        Text(s).font(.system(size: size * 0.45)).foregroundStyle(settings.panelSecondaryColor)
                     }
                 }
             }
@@ -227,6 +357,25 @@ struct LyricsPanelView: View {
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity,
                alignment: Alignment(horizontal: settings.panelAlignment.horizontal, vertical: .center))
+    }
+}
+
+/// Blur / solid / none, tinted with the chosen colour at the chosen transparency.
+struct PanelBackgroundView: View {
+    @ObservedObject var settings: AppSettings
+    var body: some View {
+        let o = settings.panelBackgroundOpacity
+        switch settings.panelBackground {
+        case .blur:
+            ZStack {
+                VisualEffectBackground().opacity(min(1, o * 1.6))
+                settings.panelBackgroundColor.opacity(o * 0.45)
+            }
+        case .solid:
+            settings.panelBackgroundColor.opacity(o)
+        case .none:
+            Color.clear
+        }
     }
 }
 
@@ -248,7 +397,6 @@ struct ScrollingLyricsView: View {
     private var nextHalf: CGFloat { size * 0.62 * smallScale }
     private var nextOffset: CGFloat { currentHalf + pronunciationBlock + gap + nextHalf }
     private var previousOffset: CGFloat { -(currentHalf + gap + nextHalf) }
-    private var step: CGFloat { nextOffset }
     private var anchor: UnitPoint {
         switch settings.panelAlignment { case .leading: .leading; case .center: .center; case .trailing: .trailing }
     }
@@ -261,8 +409,8 @@ struct ScrollingLyricsView: View {
                     .opacity(opacity(line.role))
                     .offset(y: offset(line.role))
                     .transition(.asymmetric(
-                        insertion: .opacity.combined(with: .offset(y: step * 0.6)),   // new next line rises in
-                        removal: .opacity.combined(with: .offset(y: -step * 0.6))))   // old line drifts away
+                        insertion: .opacity.combined(with: .offset(y: nextOffset * 0.6)),   // new next line rises in
+                        removal: .opacity.combined(with: .offset(y: -nextOffset * 0.6))))   // old line drifts away
             }
         }
         // Centre the visible block (current line [+ pronunciation] [+ next line]) in the panel.
@@ -288,14 +436,14 @@ struct ScrollingLyricsView: View {
         switch role {
         case .previous: return 0
         case .current: return 1
-        case .next: return 0.5
+        case .next: return 0.75
         }
     }
 
     private func lineView(_ line: PanelLine) -> some View {
         Text(line.text)
-            .font(.system(size: size, weight: settings.panelBold ? .bold : .medium, design: .rounded))
-            .foregroundStyle(settings.panelTextColor)
+            .font(.system(size: size, weight: settings.panelBold ? .bold : .medium, design: settings.panelFontDesign.design))
+            .foregroundStyle(line.role == .current ? settings.panelTextColor : settings.panelSecondaryColor)
             .lineLimit(1)
             .minimumScaleFactor(0.45)
             .frame(maxWidth: .infinity, alignment: Alignment(horizontal: settings.panelAlignment.horizontal, vertical: .center))
@@ -303,8 +451,8 @@ struct ScrollingLyricsView: View {
             .overlay(alignment: Alignment(horizontal: settings.panelAlignment.horizontal, vertical: .bottom)) {
                 if let p = line.pronunciation {
                     Text(p)
-                        .font(.system(size: size * 0.55, weight: .medium, design: .rounded))
-                        .foregroundStyle(settings.panelTextColor.opacity(0.8))
+                        .font(.system(size: size * 0.55, weight: .medium, design: settings.panelFontDesign.design))
+                        .foregroundStyle(settings.panelSecondaryColor)
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
                         .offset(y: size * 0.78)
@@ -314,20 +462,25 @@ struct ScrollingLyricsView: View {
     }
 }
 
-/// Small buttons that appear while the pointer is over the panel.
+/// Small buttons that appear while the pointer is over the panel (can be turned off in Settings).
 struct PanelControlsView: View {
     @ObservedObject var model: PanelModel
+    @ObservedObject var settings: AppSettings
     let actions: PanelActions
+
+    private var visible: Bool { model.hovering && settings.panelShowControls }
 
     var body: some View {
         HStack(spacing: 6) {
             button("arrow.clockwise", "Re-identify song", actions.reidentify)
             button("minus", "Lyrics later (−0.25 s)", actions.later)
             button("plus", "Lyrics earlier (+0.25 s)", actions.earlier)
+            button("text.alignleft", "Show all lyrics", actions.openLyricsWindow)
+            button("gearshape", "Panel appearance…", actions.openSettings)
             button("xmark", "Hide panel", actions.hide)
         }
-        .opacity(model.hovering ? 1 : 0)
-        .allowsHitTesting(model.hovering)
+        .opacity(visible ? 1 : 0)
+        .allowsHitTesting(visible)
     }
 
     private func button(_ symbol: String, _ help: String, _ action: @escaping () -> Void) -> some View {

@@ -34,6 +34,12 @@ Launch it with its log in your terminal. Allow "System Audio Recording" when ask
 scripts/run.sh
 ```
 
+Install into `/Applications` (builds, quits the running copy, replaces it, launches):
+
+```bash
+scripts/install.sh
+```
+
 Debug CLI (recognize a file clip, look up lyrics):
 
 ```bash

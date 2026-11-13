@@ -38,9 +38,23 @@ enum PanelPreview {
             ("6-permission", blocked, t0),
         ]
 
-        let original = settings.panelBackground
-        for (background, suffix) in [(AppSettings.PanelBackground.solid, "solid"), (.none, "none")] {
-            settings.panelBackground = background
+        let original = (settings.panelBackground, settings.panelTextColor, settings.panelSecondaryColor,
+                        settings.panelBackgroundColor, settings.panelBackgroundOpacity, settings.panelFontDesign)
+        let variants: [(String, () -> Void)] = [
+            ("solid", { settings.resetPanelAppearance(); settings.panelBackground = .solid }),
+            ("none", { settings.resetPanelAppearance(); settings.panelBackground = .none }),
+            ("custom", {   // yellow text, cyan secondary, navy at 35% opacity, serif
+                settings.resetPanelAppearance()
+                settings.panelBackground = .solid
+                settings.panelTextColor = Color(hex: "#FFD60A")!
+                settings.panelSecondaryColor = Color(hex: "#64D2FF")!
+                settings.panelBackgroundColor = Color(hex: "#0A1F44")!
+                settings.panelBackgroundOpacity = 0.35
+                settings.panelFontDesign = .serif
+            }),
+        ]
+        for (suffix, apply) in variants {
+            apply()
             for (name, state, now) in samples {
                 let model = PanelModel()
                 model.content = PanelContent.make(for: state, songShownAt: t0, now: now)
@@ -60,7 +74,8 @@ enum PanelPreview {
                 }
             }
         }
-        settings.panelBackground = original
+        (settings.panelBackground, settings.panelTextColor, settings.panelSecondaryColor,
+         settings.panelBackgroundColor, settings.panelBackgroundOpacity, settings.panelFontDesign) = original
         print("previews written to \(dir.path)")
     }
 }

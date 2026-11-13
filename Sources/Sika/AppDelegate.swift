@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let settings = AppSettings.shared
     private var panel: LyricsPanelController!
     private var settingsWindow: SettingsWindowController!
+    private var lyricsWindow: LyricsWindowController!
     private var settingsObserver: AnyCancellable?
 
     // Menu items that change
@@ -19,14 +20,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let statusInfoItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let levelItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private var permissionItem: NSMenuItem!
-    private let offsetItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let adjustItem = NSMenuItem(title: "Adjust Lyrics", action: nil, keyEquivalent: "")
+    private let sourceItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private var earlierItem: NSMenuItem!
     private var laterItem: NSMenuItem!
     private var resetOffsetItem: NSMenuItem!
     private var instrumentalItem: NSMenuItem!
     private var reloadItem: NSMenuItem!
+    private var menuBarToggle: NSMenuItem!
     private var panelToggle: NSMenuItem!
-    private var clickThroughToggle: NSMenuItem!
     private var pronunciationToggle: NSMenuItem!
     private let historyMenu = NSMenu()
 
@@ -48,8 +50,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             earlier: { [weak self] in self?.lyricsEarlier() },
             later: { [weak self] in self?.lyricsLater() },
             hide: { [weak self] in self?.settings.panelVisible = false },
-            openPrivacySettings: { PrivacySettings.open() }))
+            openPrivacySettings: { PrivacySettings.open() },
+            openSettings: { [weak self] in self?.settingsWindow.show(.panel) },
+            openLyricsWindow: { [weak self] in self?.lyricsWindow.show() }))
         settingsWindow = SettingsWindowController(settings: settings, paths: paths)
+        settingsWindow.diagnostics = { [weak self] in self?.diagnosticsText() ?? "" }
+        lyricsWindow = LyricsWindowController(actions: LyricsWindowActions(
+            syncToLine: { [weak self] in self?.engine?.syncToLine($0) },
+            setOffset: { [weak self] in self?.engine?.setOffset($0) },
+            useLyrics: { [weak self] in self?.engine?.useLyrics($0) },
+            reload: { [weak self] in self?.engine?.reloadLyrics() },
+            setInstrumental: { [weak self] in self?.engine?.setInstrumental($0) },
+            reidentify: { [weak self] in self?.engine?.reidentifyNow() }),
+            settings: settings,
+            position: { [weak self] in self?.engine?.snapshot.position ?? 0 })
 
         buildMenu()
         registerHotKeys()
@@ -71,38 +85,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return i
     }
 
+    private func submenu(_ title: String, _ items: [NSMenuItem], into parent: NSMenuItem? = nil) -> NSMenuItem {
+        let m = NSMenu()
+        m.autoenablesItems = false
+        items.forEach { m.addItem($0) }
+        let p = parent ?? NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        p.submenu = m
+        return p
+    }
+
+    private func info(_ i: NSMenuItem) -> NSMenuItem { i.isEnabled = false; return i }
+
+    /// Now playing (read-only) → this song → what to show → app. Rarely used things live in submenus.
     private func buildMenu() {
         let menu = NSMenu()
         menu.delegate = self
         menu.autoenablesItems = false
-        for i in [songItem, lineItem, pronunciationLineItem, statusInfoItem, levelItem] { i.isEnabled = false; menu.addItem(i) }
+
+        // Now playing
+        for i in [songItem, lineItem, pronunciationLineItem, statusInfoItem] { menu.addItem(info(i)) }
         permissionItem = item("Allow System Audio Recording…", #selector(openPrivacy))
         menu.addItem(permissionItem)
         menu.addItem(.separator())
 
-        menu.addItem(item("Re-identify Now", #selector(reidentify), "r"))
-        menu.addItem(.separator())
-
-        offsetItem.isEnabled = false
-        menu.addItem(offsetItem)
+        // This song
+        menu.addItem(item("Show All Lyrics…", #selector(showLyricsWindow), "l", mods: [.command, .shift]))
+        menu.addItem(item("Re-identify Song", #selector(reidentify), "r"))
         earlierItem = item("Lyrics Earlier (+0.25 s)", #selector(lyricsEarlier), "]")
         laterItem = item("Lyrics Later (−0.25 s)", #selector(lyricsLater), "[")
         resetOffsetItem = item("Reset Timing", #selector(resetOffset), "0")
         instrumentalItem = item("Instrumental (No Lyrics)", #selector(toggleInstrumental))
         reloadItem = item("Reload Lyrics", #selector(reloadLyrics))
-        [earlierItem, laterItem, resetOffsetItem, instrumentalItem, reloadItem].forEach { menu.addItem($0) }
+        menu.addItem(submenu("", [earlierItem, laterItem, resetOffsetItem, .separator(),
+                                  instrumentalItem, reloadItem, .separator(), info(sourceItem)], into: adjustItem))
         menu.addItem(.separator())
 
+        // Show lyrics in…
+        menuBarToggle = item("Show Lyrics in Menu Bar", #selector(toggleMenuBarLyrics))
         panelToggle = item("Show Lyrics Panel", #selector(togglePanel), "l")
-        clickThroughToggle = item("Panel Click-Through", #selector(toggleClickThrough))
-        pronunciationToggle = item("Show Pronunciation (Japanese, Korean, Chinese…)", #selector(togglePronunciation), "p")
-        [panelToggle, clickThroughToggle, pronunciationToggle].forEach { menu.addItem($0) }
+        pronunciationToggle = item("Show Pronunciation", #selector(togglePronunciation), "p")
+        pronunciationToggle.toolTip = "Romanised Japanese, Korean and Chinese lyrics"
+        [menuBarToggle, panelToggle, pronunciationToggle].forEach { menu.addItem($0) }
         menu.addItem(.separator())
 
+        // App
         let historyItem = NSMenuItem(title: "Recent Songs", action: nil, keyEquivalent: "")
         historyItem.submenu = historyMenu
         menu.addItem(historyItem)
-        menu.addItem(item("Open Lyrics Folder", #selector(openLyricsFolder)))
+        menu.addItem(submenu("Troubleshooting", [
+            info(levelItem),
+            item("Copy Diagnostics", #selector(copyDiagnostics)),
+            item("Open Lyrics Folder", #selector(openLyricsFolder)),
+        ]))
         menu.addItem(item("Settings…", #selector(openSettings), ","))
         menu.addItem(.separator())
         menu.addItem(item("Quit sika", #selector(quit), "q"))
@@ -112,9 +146,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func syncToggles() {
+        menuBarToggle.state = settings.menuBarLyrics ? .on : .off
         panelToggle.state = settings.panelVisible ? .on : .off
-        clickThroughToggle.state = settings.panelClickThrough ? .on : .off
-        clickThroughToggle.isEnabled = settings.panelVisible
         pronunciationToggle.state = settings.showPronunciation ? .on : .off
     }
 
@@ -208,14 +241,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pronunciationLineItem.title = pron.map { "   \($0)" } ?? ""
         pronunciationLineItem.isHidden = pron == nil
 
+        // Only say something here when it isn't the normal "playing with synced lyrics" case.
         switch (np.status, np.audioLooksBlocked) {
         case (_, true): statusInfoItem.title = "⚠️ sika can't hear your Mac"
         case (.paused, _): statusInfoItem.title = "Paused (silence)"
         case (.searching, _): statusInfoItem.title = np.isIdentifying ? "Identifying…" : "Waiting for music"
         case (.uncertain, _): statusInfoItem.title = "Not sure this song is still playing…"
         case (.tracking, _):
-            if np.isInstrumental { statusInfoItem.title = "Instrumental" }
-            else if let l = np.lyrics { statusInfoItem.title = l.isSynced ? l.source : "No synced lyrics (\(l.source))" }
+            if np.isInstrumental { statusInfoItem.title = "" }
+            else if let l = np.lyrics { statusInfoItem.title = l.isSynced ? "" : "No synced lyrics for this song" }
             else { statusInfoItem.title = "No lyrics found" }
         case (.idle, _): statusInfoItem.title = ""
         }
@@ -223,8 +257,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         permissionItem.isHidden = !np.audioLooksBlocked
 
         let hasTrack = np.track != nil
-        offsetItem.title = String(format: "Timing for this song: %+.2f s", np.lyricsOffset)
-        offsetItem.isHidden = !hasTrack
+        adjustItem.title = np.lyricsOffset == 0 ? "Adjust Lyrics"
+            : String(format: "Adjust Lyrics (%+.2f s)", np.lyricsOffset)
+        adjustItem.isEnabled = hasTrack
+        sourceItem.title = np.lyrics.map { "Source: \($0.source)" } ?? "No lyrics source"
         [earlierItem, laterItem, resetOffsetItem, instrumentalItem, reloadItem].forEach { $0?.isEnabled = hasTrack }
         resetOffsetItem.isEnabled = hasTrack && np.lyricsOffset != 0
         instrumentalItem.state = np.isInstrumental ? .on : .off
@@ -243,7 +279,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lastState = np
         refreshMenuBar()
         refreshPanel()
+        lyricsWindow.update(np)
         setAnimating(np.isIdentifying)
+    }
+
+    // MARK: Diagnostics
+
+    /// App state + recent log for bug reports. Never includes audio.
+    private func diagnosticsText() -> String {
+        let s = engine?.snapshot ?? NowPlaying()
+        let info = Bundle.main.infoDictionary
+        var out = """
+        sika \(info?["CFBundleShortVersionString"] as? String ?? "dev") (\(info?["CFBundleVersion"] as? String ?? "-"))
+        macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
+        status: \(s.status.rawValue)\(s.isIdentifying ? " (identifying)" : "")\(s.audioLooksBlocked ? " — AUDIO BLOCKED (permission?)" : "")
+        audio level: \(String(format: "%.0f", s.levelDB)) dBFS
+        track: \(s.track.map { "\($0.title) — \($0.artist) [\($0.id)] isrc=\($0.isrc ?? "-")" } ?? "none")
+        position: \(String(format: "%.1f", s.position)) s, offset \(String(format: "%+.2f", s.lyricsOffset)) s
+        lyrics: \(s.lyrics.map { "\($0.source), \($0.lines.count) lines, synced=\($0.isSynced)" } ?? "none")\(s.isInstrumental ? ", instrumental" : "")
+        settings: interval \(Int(settings.recognitionInterval)) s, panel \(settings.panelVisible ? "on" : "off"), pronunciation \(settings.showPronunciation ? "on" : "off")
+
+        --- last log lines ---
+
+        """
+        if let log = try? String(contentsOf: Log.fileURL, encoding: .utf8) {
+            out += log.split(separator: "\n").suffix(80).joined(separator: "\n")
+        }
+        return out
     }
 
     private func refreshMenuBar() {
@@ -297,10 +359,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleInstrumental() { engine.map { $0.setInstrumental(!$0.snapshot.isInstrumental) } }
     @objc private func reloadLyrics() { engine?.reloadLyrics() }
     @objc private func togglePanel() { settings.panelVisible.toggle() }
-    @objc private func toggleClickThrough() { settings.panelClickThrough.toggle() }
+    @objc private func toggleMenuBarLyrics() { settings.menuBarLyrics.toggle() }
     @objc private func togglePronunciation() { settings.showPronunciation.toggle() }
     @objc private func openPrivacy() { PrivacySettings.open() }
     @objc private func openSettings() { settingsWindow.show() }
+    @objc private func showLyricsWindow() { lyricsWindow.show() }
+    @objc private func copyDiagnostics() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(diagnosticsText(), forType: .string)
+        Log.info("app: diagnostics copied to clipboard")
+    }
     @objc private func openLyricsFolder() {
         try? FileManager.default.createDirectory(at: paths.localLyrics, withIntermediateDirectories: true)
         NSWorkspace.shared.open(paths.localLyrics)

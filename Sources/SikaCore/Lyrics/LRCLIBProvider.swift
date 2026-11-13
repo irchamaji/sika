@@ -29,11 +29,39 @@ public struct LRCLIBProvider: LyricsProvider {
             entries = try await search([.init(name: "q", value: "\(title) \(artist)")])
         }
         guard let best = Self.best(entries, title: track.title, artist: track.artist) else { return nil }
-        return Lyrics(source: "LRCLIB #\(best.id) (\(best.artistName ?? "?") — \(best.trackName ?? "?"))",
-                      lines: best.syncedLyrics.map(LRCParser.parse) ?? [],
-                      plain: best.plainLyrics,
-                      instrumental: best.instrumental ?? false,
-                      duration: best.duration)
+        return Self.lyrics(from: best)
+    }
+
+    /// All candidates for a song, best first (for "choose other lyrics").
+    /// `query` overrides title/artist with free text (e.g. a corrected title).
+    public func candidates(for track: RecognizedTrack, query: String? = nil) async throws -> [Entry] {
+        let title = Self.cleanTitle(track.title), artist = Self.primaryArtist(track.artist)
+        var entries: [Entry]
+        if let q = query?.trimmingCharacters(in: .whitespaces), !q.isEmpty {
+            entries = try await search([.init(name: "q", value: q)])
+        } else {
+            entries = try await search([.init(name: "track_name", value: title), .init(name: "artist_name", value: artist)])
+            if entries.isEmpty { entries = try await search([.init(name: "q", value: "\(title) \(artist)")]) }
+        }
+        return Self.ranked(entries, title: track.title, artist: track.artist)
+    }
+
+    /// One entry by id (GET /api/get/{id}).
+    public func lyrics(id: Int) async throws -> Lyrics? {
+        var req = URLRequest(url: URL(string: "https://lrclib.net/api/get/\(id)")!)
+        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        req.timeoutInterval = 15
+        let (data, response) = try await session.data(for: req)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return Self.lyrics(from: try JSONDecoder().decode(Entry.self, from: data))
+    }
+
+    public static func lyrics(from e: Entry) -> Lyrics {
+        Lyrics(source: "LRCLIB #\(e.id) (\(e.artistName ?? "?") — \(e.trackName ?? "?"))",
+               lines: e.syncedLyrics.map(LRCParser.parse) ?? [],
+               plain: e.plainLyrics,
+               instrumental: e.instrumental ?? false,
+               duration: e.duration)
     }
 
     private func search(_ items: [URLQueryItem]) async throws -> [Entry] {
@@ -47,6 +75,16 @@ public struct LRCLIBProvider: LyricsProvider {
     }
 
     // MARK: Ranking (pure, unit-tested)
+
+    /// Best first; ties keep the API order.
+    static func ranked(_ entries: [Entry], title: String, artist: String) -> [Entry] {
+        entries.enumerated()
+            .sorted { a, b in
+                let sa = score(a.element, title, artist), sb = score(b.element, title, artist)
+                return sa != sb ? sa > sb : a.offset < b.offset
+            }
+            .map(\.element)
+    }
 
     static func best(_ entries: [Entry], title: String, artist: String) -> Entry? {
         entries.enumerated().max { a, b in

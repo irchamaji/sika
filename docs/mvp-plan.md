@@ -133,7 +133,31 @@ Original scope:
 - **Onboarding:** detect the permission-missing case (−120 dBFS while "playing") and show the System Settings path.
 - **Done when:** it replaces Dynamic Lyrics for a full day.
 
-### M3 · Polish (medium)
+### M3 · Polish (medium) ✅ built 2026-11-13. Pending: your check in the app
+
+Delivered:
+- **Lyrics window** (⌘⇧L, menu → Show All Lyrics…, or ☰ on the panel):
+  - every line with timestamps and pronunciation;
+  - the current line highlighted, with auto-scroll (Follow toggle);
+  - **click a line to sync**: `syncToLine`, a +0.1 s lead, saved per song.
+- **Offset editor:** a slider from −10 to +10 s, ±0.25 s buttons, reset. Values are kept to 0.05 s steps (`LyricsTiming`).
+- **Choose Other Lyrics…:** LRCLIB candidates ranked best-first, with a Synced / Plain / Instrumental badge, duration and first lines. There's a free-text search box for a corrected title. **Use** applies the lyrics and saves them in the lyrics cache, so they stick for that song.
+- **Copy Diagnostics** (menu + Settings → About): app state + the last 80 log lines (never audio). The log already rotates at 2 MB.
+
+Panel appearance (also requested 2026-11-13):
+- Real resizing for the borderless panel: drag any edge or the bottom-right grip (custom `PanelResizeView`, since macOS gives borderless windows no resize edges).
+- New settings:
+  - font size up to 56 pt and font style (rounded / default / serif / mono);
+  - separate colours for the current line and for the next line + pronunciation;
+  - background colour and opacity (blur / solid);
+  - hide the hover controls;
+  - Reset Appearance.
+- A **live preview** in Settings → Lyrics Panel. The ⚙︎ button on the panel opens it.
+- 83 tests.
+
+Known: the test-only `--pid` mode can fail if launched within ~0.5 s of the target process starting audio (normal mode is unaffected).
+
+Original scope:
 - **Lyrics window:** all lines, auto-scroll, highlighted current line, click a line to nudge sync there.
 - **Search / pick another LRCLIB candidate,** and an "edit offset" UI.
 - **Logging:** a rotating log file, "Copy diagnostics".
