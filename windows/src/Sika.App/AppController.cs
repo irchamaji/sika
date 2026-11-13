@@ -80,7 +80,7 @@ public sealed class AppController : IDisposable
         BuildMenu();
         _tray = new TaskbarIcon
         {
-            IconSource = TrayIcons.Note(false),
+            Icon = TrayIcons.Note(false),
             ToolTipText = "Sika",
             ContextMenu = _menu,
             MenuActivation = H.NotifyIcon.Core.PopupActivationMode.LeftOrRightClick,
@@ -305,7 +305,7 @@ public sealed class AppController : IDisposable
                 _ => "Sika",
             };
             if (!_animationTimer.IsEnabled)
-                _tray.IconSource = TrayIcons.Note(_last.Status is PlaybackStatus.Paused or PlaybackStatus.Uncertain);
+                _tray.Icon = TrayIcons.Note(_last.Status is PlaybackStatus.Paused or PlaybackStatus.Uncertain);
         }
         var o = new PanelContent.Options { ShowNextLine = _settings.PanelShowNextLine, ShowPronunciation = _settings.PanelShowPronunciation };
         _panel.Update(PanelContent.Make(_last, o, _songShownAt));
@@ -331,7 +331,7 @@ public sealed class AppController : IDisposable
     private void AdvanceAnimation()
     {
         if (_tray is null) return;
-        _tray.IconSource = TrayIcons.Wave(WaveFrames[_animationFrame++ % WaveFrames.Length]);
+        _tray.Icon = TrayIcons.Wave(WaveFrames[_animationFrame++ % WaveFrames.Length]);
     }
 
     private void SystemEvents_ThemeChanged()

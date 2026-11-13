@@ -168,5 +168,10 @@ What W0 must confirm on the PC (in this order):
 3. With real music: `--screenshot … --after 30` and a listening session; then the hands-on checklist (§6 layer 6): blur behind the panel, click-through, drag/resize, hover buttons, over full-screen video, DPI 150 %, headphones plugged in mid-song, tray menu.
 4. Build and install the installer on the PC (`windows/scripts/publish.ps1`), open at login, an update from a later build.
 
+W0 results so far (2026-11-13, Windows 11 Pro 26200, PC display languages id / en-US, Realtek output):
+- Step 1: `Sika.Core.Tests` 121/121 pass on Windows. `icu.dll` has Han-Latin, Any-Latin and Fullwidth-Halfwidth; pinyin and Cyrillic match the Mac. **The Japanese analyzer fails**: `JapanesePhoneticAnalyzer` is registered (`System32\InputMethod\JPN\Windows.Globalization.JapanesePhoneme.dll`), but activation throws `CLASS_E_CLASSNOTAVAILABLE` (0x80040111), because the Japanese IME dictionaries (`System32\IME\IMEJP\DICTS`) are only installed with the Japanese language feature. Without it the romanizer falls back to ICU, which reads kanji as **Mandarin** (夜に駆ける → "yèni qūkeru").
+- Step 2: `loopback-test` OK (996 Hz, −15 dBFS, even with the output muted). Panel, Settings and Lyrics windows look right in the demo screenshots (blur, rounded corners, Fluent theme). Fixed: the tray icon threw on every frame (H.NotifyIcon's `IconSource` can't take a `RenderTargetBitmap` and disposes the previous `Icon`), so icons are now built as `System.Drawing.Icon` from cached ICO bytes; `--render-preview` "hover" showed no controls (the fade hadn't run).
+- Steps 3–4: not done yet.
+
 Known risks to watch in W0: the accent-policy blur (undocumented API) with rounded corners; WPF's Fluent theme (experimental) look; `JapanesePhoneticAnalyzer` long-input limit; muted output behaviour per driver.
 

@@ -49,7 +49,7 @@ internal static class PanelPreview
             change(s);
             var view = new LyricsPanelView(s, new PanelActions());
             view.SetContent(content, animate: false);
-            if (name == "hover") view.SetHovering(true);
+            if (name == "hover") view.SetHovering(true, animate: false);
             Save(Backdrop(view, s), Path.Combine(dir, $"panel-{name}.png"));
         }
         return variants.Count;

@@ -107,12 +107,13 @@ public sealed class LyricsPanelView : Grid
         SetContent(c, animate: false);
     }
 
-    public void SetHovering(bool on)
+    public void SetHovering(bool on, bool animate = true)
     {
         Hovering = on;
         var visible = on && _settings.PanelShowControls;
-        Fade(_controls, visible ? 1 : 0, on ? 150 : 300);
-        Fade(_grip, visible ? 1 : 0, on ? 150 : 300);
+        var ms = !animate ? 0 : on ? 150 : 300;
+        Fade(_controls, visible ? 1 : 0, ms);
+        Fade(_grip, visible ? 1 : 0, ms);
         _controls.IsHitTestVisible = visible;
     }
 
