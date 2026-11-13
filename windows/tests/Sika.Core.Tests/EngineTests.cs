@@ -201,6 +201,34 @@ public class EngineTests
     }
 
     [Fact]
+    public async Task OneOffMatchAtAnotherPartOfTheSongDoesNotMoveTheLyrics()
+    {
+        // Shazam places one clip 30 s later (a repeated chorus), then agrees with the clock again.
+        var rec = new ScriptedRecognizer(ScriptedRecognizer.Match(Track("A", 10)), ScriptedRecognizer.Match(Track("A", 40)),
+                                         ScriptedRecognizer.Match(Track("A", 10)));
+        var (engine, src) = Make(rec);
+        engine.Start();
+        src.Push(Melody(5));                                   // position ≈ 15
+        Assert.True(await WaitUntil(3, () => engine.Snapshot.Track?.Id == "A"));
+        Assert.True(await Stays(1.0, () => engine.Snapshot.Position < 20));
+        Assert.True(rec.Calls >= 3);
+        engine.Stop();
+    }
+
+    [Fact]
+    public async Task JumpHeardTwiceInARowMovesTheLyrics()
+    {
+        // A real seek: every match after the first puts the song 30 s later.
+        var rec = new ScriptedRecognizer(ScriptedRecognizer.Match(Track("A", 10)), ScriptedRecognizer.Match(Track("A", 40)));
+        var (engine, src) = Make(rec);
+        engine.Start();
+        src.Push(Melody(5));
+        Assert.True(await WaitUntil(3, () => engine.Snapshot.Position > 40));
+        Assert.True(Math.Abs(engine.Snapshot.Position - 45) < 1.5);
+        engine.Stop();
+    }
+
+    [Fact]
     public async Task MediaControlsSongChangeReidentifiesAndSwitchesOnOneMatch()
     {
         var hint = new MediaHint("chrome.exe", "Video 1", "Channel", true);

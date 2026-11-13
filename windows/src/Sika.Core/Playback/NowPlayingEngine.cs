@@ -22,6 +22,10 @@ public sealed class NowPlayingEngine
         public double TrackingClipSeconds { get; set; } = 7;
         public double SilenceThresholdDb { get; set; } = -50;
         public double SeekThreshold { get; set; } = 0.7;         // |drift| above this is logged as a seek/resync
+        /// <summary>A re-match within this many seconds of the lyrics clock corrects it at once. A bigger jump must be
+        /// heard twice in a row first: Shazam sometimes places a clip at a repeated part of the song (e.g. 15 s off),
+        /// and one such match must not move the lyrics.</summary>
+        public double MaxDirectCorrection { get; set; } = 1.0;
         public double FreshWindow { get; set; } = 30;            // after silence, a new song is accepted on 1 match
         public double TrackEndGrace { get; set; } = 8;           // position past lyrics duration → song over
         public int UncertainAfterMisses { get; set; } = 3;       // ≈30 s of no matches → Uncertain
@@ -78,6 +82,8 @@ public sealed class NowPlayingEngine
     private string? _hintKeyAtTrack;          // the item that was playing when the current song was (re)matched
     private DateTime? _hintChangedAt;         // the media controls moved to another item: re-identify from here
     private bool _holdingQuiet;               // quiet, but the same item still plays: clock keeps running
+    /// <summary>A re-match put the song somewhere else; jump there only if the next match agrees.</summary>
+    private (double Position, DateTime At)? _resyncCandidate;
 
     /// <summary>Last known capture status (for diagnostics).</summary>
     public CaptureStatus CaptureStatus { get { lock (_lock) return _capture; } }
@@ -331,7 +337,7 @@ public sealed class NowPlayingEngine
         // Schedule a recognition
         state = Current;
         RecognitionScheduler.Phase phase = state.Track is null ? RecognitionScheduler.Phase.SearchingPhase
-            : _switcher.IsConfirming ? RecognitionScheduler.Phase.ConfirmingPhase
+            : _switcher.IsConfirming || _resyncCandidate is not null ? RecognitionScheduler.Phase.ConfirmingPhase
             : new RecognitionScheduler.Phase.Tracking(_trackSince);
         bool forced;
         lock (_lock) forced = _reidentifyRequested;
@@ -401,9 +407,25 @@ public sealed class NowPlayingEngine
                 {
                     case TrackSwitcher.Decision.SameTrack:
                         var drift = posAtClipEnd - _clock.Position(clipEnd);
-                        if (Math.Abs(drift) > Settings.SeekThreshold)
-                            Log.Info($"engine: resync {drift:+0.0;-0.0}s → {posAtClipEnd:0.0}s");
-                        _clock.Set(posAtClipEnd, clipEnd);
+                        if (Math.Abs(drift) <= Settings.MaxDirectCorrection)
+                        {
+                            if (Math.Abs(drift) > Settings.SeekThreshold)
+                                Log.Info($"engine: resync {drift:+0.0;-0.0}s → {posAtClipEnd:0.0}s");
+                            _clock.Set(posAtClipEnd, clipEnd);
+                            _resyncCandidate = null;
+                        }
+                        else if (_resyncCandidate is { } c
+                                 && Math.Abs(posAtClipEnd - (c.Position + (clipEnd - c.At).TotalSeconds)) <= Settings.MaxDirectCorrection)
+                        {
+                            Log.Info($"engine: resync {drift:+0.0;-0.0}s → {posAtClipEnd:0.0}s (heard twice)");
+                            _clock.Set(posAtClipEnd, clipEnd);
+                            _resyncCandidate = null;
+                        }
+                        else
+                        {
+                            Log.Info($"engine: match puts the song at {posAtClipEnd:0.0}s, lyrics are at {_clock.Position(clipEnd):0.0}s ({drift:+0.0;-0.0}s); checking again before moving");
+                            _resyncCandidate = (posAtClipEnd, clipEnd);
+                        }
                         _hintKeyAtTrack = _hintKey;
                         if (Current.Status == PlaybackStatus.Uncertain) Update(s => s with { Status = PlaybackStatus.Tracking });
                         break;
@@ -415,6 +437,7 @@ public sealed class NowPlayingEngine
                         _trackSince = DateTime.UtcNow;
                         _resumedAt = null;                              // the fresh window is used up
                         _hintKeyAtTrack = _hintKey;
+                        _resyncCandidate = null;
                         var prefs = _prefs?[sw.Track.Id] ?? new TrackPrefs();
                         Update(s => s with
                         {
@@ -433,6 +456,7 @@ public sealed class NowPlayingEngine
             {
                 _scheduler.DidSucceed(nm.RetryAfter, DateTime.UtcNow);
                 _switcher.NoMatch();
+                _resyncCandidate = null;                                // "twice in a row" means in a row
                 _misses++;
                 var state = Current;
                 Log.Info($"engine: no match ({_misses} in a row)" +
@@ -465,6 +489,7 @@ public sealed class NowPlayingEngine
         _clock = new PlaybackClock();
         _misses = 0;
         _hintKeyAtTrack = null;
+        _resyncCandidate = null;
         _resumedAt = DateTime.UtcNow;                // treat what comes next as a fresh song
         _scheduler.SoundResumed();
         Update(s => s with

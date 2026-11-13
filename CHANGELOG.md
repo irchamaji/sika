@@ -35,6 +35,12 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
   passage no longer pauses the lyrics. Shazam still decides the song. On by
   default (Settings → General); `sika-cli media` shows what Windows reports.
 
+### Fixed
+- Windows: lyrics no longer jump back and forth in the middle of a song. A
+  re-match that puts the song somewhere else (Shazam sometimes places a clip
+  at a repeated part, e.g. 15 s off) only moves the lyrics when the next match,
+  3 s later, agrees; corrections of up to 1 s still apply at once.
+
 ## [0.3.1+4] - 2026-11-13
 
 ### Fixed
