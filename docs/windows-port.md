@@ -3,7 +3,7 @@
 **Question:** can every Sika feature (same UI, UX, gestures, same third parties) run on Windows, natively?
 **Short answer:** yes for the engine and almost all of the UI. Two things can't be the same: **lyrics in the menu bar** (Windows has no text in the tray) and **"on all Spaces"** (no supported API for "show on all virtual desktops"). Both are accepted as limits (§7). Japanese and Chinese pronunciation work, but give slightly different readings from the Mac.
 
-Status (2026-11-13): **W1–W4 written** in [windows/](../windows/README.md) and built on the Mac; **W0 (checks on the Windows PC) not done yet**, so nothing has run on Windows. See §8. Sizes as in [roadmap.md](roadmap.md): **S** = an hour or two, **M** = a session, **L** = several sessions.
+Status (2026-11-14): **W1–W4 written** in [windows/](../windows/README.md); **W0 done on the Windows PC** except the Japanese analyzer (needs the Japanese language feature) and an update from a later build. See §8. Sizes as in [roadmap.md](roadmap.md): **S** = an hour or two, **M** = a session, **L** = several sessions.
 
 ## 1. What carries over unchanged
 
@@ -171,8 +171,8 @@ What W0 must confirm on the PC (in this order):
 W0 results so far (2026-11-13, Windows 11 Pro 26200, PC display languages id / en-US, Realtek output):
 - Step 1: `Sika.Core.Tests` 121/121 pass on Windows. `icu.dll` has Han-Latin, Any-Latin and Fullwidth-Halfwidth; pinyin and Cyrillic match the Mac. **The Japanese analyzer fails**: `JapanesePhoneticAnalyzer` is registered (`System32\InputMethod\JPN\Windows.Globalization.JapanesePhoneme.dll`), but activation throws `CLASS_E_CLASSNOTAVAILABLE` (0x80040111), because the Japanese IME dictionaries (`System32\IME\IMEJP\DICTS`) are only installed with the Japanese language feature. Without it the romanizer falls back to ICU, which reads kanji as **Mandarin** (夜に駆ける → "yèni qūkeru").
 - Step 2: `loopback-test` OK (996 Hz, −15 dBFS, even with the output muted). Panel, Settings and Lyrics windows look right in the demo screenshots (blur, rounded corners, Fluent theme). Fixed: the tray icon threw on every frame (H.NotifyIcon's `IconSource` can't take a `RenderTargetBitmap` and disposes the previous `Icon`), so icons are now built as `System.Drawing.Icon` from cached ICO bytes; `--render-preview` "hover" showed no controls (the fade hadn't run).
-- Step 3: a song playing on YouTube in Chrome (Bertaut, Nadin Amizah) was identified about 5 s after start, LRCLIB gave 41 synced lines, and the panel line matched the line shown in the video. The hands-on checklist is still to do.
-- Step 4: `publish.ps1` failed to parse in Windows PowerShell 5.1 (UTF-8 without BOM is read as ANSI, and the `→` bytes contain a quote character), so the script is now ASCII-only. With `-SkipTests` (the Japanese tests still fail) it builds `Sika-win-Setup.exe` 0.3.1-build.4. Install, open at login and update are still to do.
+- Step 3: a song playing on YouTube in Chrome (Bertaut, Nadin Amizah) was identified about 5 s after start, LRCLIB gave 41 synced lines, and the panel line matched the line shown in the video. Hands-on checklist (2026-11-14): click-through, drag/resize, hover buttons and the rest work.
+- Step 4: `publish.ps1` failed to parse in Windows PowerShell 5.1 (UTF-8 without BOM is read as ANSI, and the `→` bytes contain a quote character), so the script is now ASCII-only. With `-SkipTests` (the Japanese tests still fail) it builds `Sika-win-Setup.exe` 0.3.1-build.4. Installed on the PC (2026-11-14) and works. Still to do: an update from a later build (needs `bump-build.sh` on the Mac).
 - Japanese language feature: installing it from Settings was very slow on this PC; skipped for now.
 
 Known risks to watch in W0: the accent-policy blur (undocumented API) with rounded corners; WPF's Fluent theme (experimental) look; `JapanesePhoneticAnalyzer` long-input limit; muted output behaviour per driver.
