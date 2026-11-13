@@ -28,6 +28,9 @@ public sealed class AppSettings : INotifyPropertyChanged
     /// <summary>Tray tooltip shows pronunciation instead of Japanese / Korean / Chinese script.</summary>
     private bool _showPronunciation = true;
     public bool ShowPronunciation { get => _showPronunciation; set => Set(ref _showPronunciation, value); }
+    /// <summary>Use what Windows' media controls say is playing as a hint (faster song changes, quiet passages).</summary>
+    private bool _useMediaControls = true;
+    public bool UseMediaControls { get => _useMediaControls; set => Set(ref _useMediaControls, value); }
 
     // Floating panel
     private bool _panelVisible = true;

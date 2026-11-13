@@ -25,6 +25,7 @@ public sealed class AppController : IDisposable
     private readonly AppSettings _settings;
     private NowPlayingEngine? _engine;
     private IAudioSource? _source;
+    private WinMediaSessions? _media;
     private TaskbarIcon? _tray;
     private LyricsPanelWindow _panel = null!;
     private SettingsWindow? _settingsWindow;
@@ -225,6 +226,8 @@ public sealed class AppController : IDisposable
             else
             {
                 _source = new WasapiLoopbackSource();
+                _media = new WinMediaSessions();
+                options.MediaHint = () => _settings.UseMediaControls ? _media.Current : null;
                 _engine = NowPlayingEngine.Standard(_paths, _source, options);
             }
             _engine.Changed += Render;
@@ -361,6 +364,7 @@ public sealed class AppController : IDisposable
             $"position: {s.Position:0.0} s, offset {s.LyricsOffset:+0.00;-0.00;+0.00} s",
             $"lyrics: {(s.Lyrics is { } l ? $"{l.Source}, {l.Lines.Count} lines, synced={l.IsSynced}" : "none")}{(s.IsInstrumental ? ", instrumental" : "")}",
             $"pronunciation: ICU {Sika.Core.Lyrics.Icu.LibraryName ?? "missing"}",
+            $"media controls: {(_settings.UseMediaControls ? _media?.Current?.ToString() ?? "no session" : "off")}",
             $"settings: interval {(int)_settings.RecognitionInterval} s, panel {(_settings.PanelVisible ? "on" : "off")}, pronunciation {(_settings.ShowPronunciation ? "on" : "off")}",
             "",
             "--- last log lines ---",
@@ -432,6 +436,7 @@ public sealed class AppController : IDisposable
     {
         _engine?.Stop(stopAudio: true);
         (_source as IDisposable)?.Dispose();
+        _media?.Dispose();
         _tray?.Dispose();
     }
 }

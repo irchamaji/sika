@@ -18,6 +18,7 @@ sika-cli: debug tool for the Sika engine (Windows port)
   sika-cli listen [--interval 10] [--seconds N]                   (Windows: live, from what the PC plays)
   sika-cli loopback-test                                          (Windows: plays a tone and checks capture hears it)
   sika-cli devices                                                (Windows: default output device and mute state)
+  sika-cli media [seconds=20]                                     (Windows: what the media controls say is playing)
 
 """;
 
@@ -38,6 +39,7 @@ return args.FirstOrDefault() switch
     "listen" => await Listen(a),
     "loopback-test" => await LoopbackTest(),
     "devices" => Devices(),
+    "media" => await Media(a),
 #endif
     _ => PrintUsage(),
 };
@@ -143,6 +145,8 @@ static async Task<int> Listen(string[] a)
     }
     Log.EchoToStdout = true;
     using var source = new WasapiLoopbackSource();
+    using var media = new WinMediaSessions();
+    options.MediaHint = () => media.Current;
     var engine = new NowPlayingEngine(source, options: options);
     engine.Changed += np =>
     {
@@ -184,6 +188,24 @@ static async Task<int> LoopbackTest()
     var ok = level > -50 && Math.Abs(freq - 1000) < 30;
     Console.WriteLine(ok ? "OK: loopback hears what the PC plays" : "FAIL: loopback did not hear the tone (muted? exclusive mode? no output device?)");
     return ok ? 0 : 1;
+}
+
+/// <summary>Prints Windows' now-playing hint whenever it changes (Sika uses it to react faster to song changes).</summary>
+static async Task<int> Media(string[] a)
+{
+    var seconds = a.Length > 0 ? double.Parse(a[0]) : 20;
+    using var sessions = new WinMediaSessions(pollSeconds: 3600);
+    string? last = null;
+    var end = DateTime.UtcNow.AddSeconds(seconds);
+    do
+    {
+        var h = await sessions.PollAsync();
+        var text = h?.ToString() ?? "no media session";
+        if (text != last) Console.WriteLine($"{DateTime.Now:HH:mm:ss}  {text}");
+        last = text;
+        await Task.Delay(500);
+    } while (DateTime.UtcNow < end);
+    return last is null ? 1 : 0;
 }
 
 static int Devices()

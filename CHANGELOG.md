@@ -23,12 +23,17 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ### Added
 - `scripts/bump-build.sh` and `scripts/tag-release.sh` for versioned builds.
-- **Windows 11 port** in `windows/` (C# / .NET 10 / WPF), not yet run on
-  Windows: the same engine (Shazam fingerprint byte-identical to the Mac's),
+- **Windows 11 port** in `windows/` (C# / .NET 10 / WPF), checked on a
+  Windows 11 PC (W0): the same engine (Shazam fingerprint byte-identical to the Mac's),
   a tray icon with the same menu and the current line in its tooltip, the
   floating lyrics panel, Settings, Lyrics and Choose Lyrics windows, and an
   installer built on the Mac (`windows/scripts/publish.sh`). Plan and status:
   `docs/windows-port.md`.
+- Windows: Sika uses Windows' media controls (Spotify, browsers, players) as a
+  hint. When they move on to another song, Sika identifies it right away and
+  switches on one match; while the same song is still playing, a very quiet
+  passage no longer pauses the lyrics. Shazam still decides the song. On by
+  default (Settings → General); `sika-cli media` shows what Windows reports.
 
 ## [0.3.1+4] - 2026-11-13
 

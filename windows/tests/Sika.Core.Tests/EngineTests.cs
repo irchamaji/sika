@@ -201,6 +201,53 @@ public class EngineTests
     }
 
     [Fact]
+    public async Task MediaControlsSongChangeReidentifiesAndSwitchesOnOneMatch()
+    {
+        var hint = new MediaHint("chrome.exe", "Video 1", "Channel", true);
+        var o = Fast(tracking: 30, early: 30);                // no routine re-match during the test
+        o.MediaHint = () => hint;
+        o.HintListenSeconds = 3;
+        var rec = new ScriptedRecognizer(ScriptedRecognizer.Match(Track("A")), ScriptedRecognizer.Match(Track("B")));
+        var (engine, src) = Make(rec, options: o);
+        engine.Start();
+        src.Push(Melody(5));
+        Assert.True(await WaitUntil(3, () => engine.Snapshot.Track?.Id == "A"));
+        Assert.True(await Stays(0.5, () => rec.Calls == 1));    // nothing changed: no extra request
+
+        hint = hint with { Title = "Video 2" };                 // the browser moved on to the next video
+        src.Push(Melody(4));
+        Assert.True(await WaitUntil(2, () => engine.Snapshot.IsIdentifying && engine.Snapshot.Track?.Id == "A"));
+        Assert.True(await WaitUntil(5, () => engine.Snapshot.Track?.Id == "B"));
+        Assert.Equal(2, rec.Calls);                             // one match was enough
+        engine.Stop();
+    }
+
+    [Fact]
+    public async Task QuietPassageKeepsTheClockRunningWhileTheSameItemPlays()
+    {
+        var hint = new MediaHint("Spotify", "Song A", "Artist", true);
+        var o = Fast(tracking: 30, early: 30);
+        o.MediaHint = () => hint;
+        var (engine, src) = Make(new ScriptedRecognizer(ScriptedRecognizer.Match(Track("A"))), options: o);
+        engine.Start();
+        src.Push(Melody(5));
+        Assert.True(await WaitUntil(3, () => engine.Snapshot.Lyrics is not null));
+
+        src.Push(new short[1_600]);                             // a very quiet passage, longer than the 1.5 s hold
+        Assert.True(await Stays(2.0, () => engine.Snapshot.Status == PlaybackStatus.Tracking));
+        var p1 = engine.Snapshot.Position;
+        await Task.Delay(300);
+        Assert.True(engine.Snapshot.Position > p1 + 0.2);      // the clock kept running
+
+        hint = hint with { Playing = false };                   // now the user paused it
+        Assert.True(await WaitUntil(1, () => engine.Snapshot.Status == PlaybackStatus.Paused));
+        var frozen = engine.Snapshot.Position;
+        await Task.Delay(300);
+        Assert.Equal(frozen, engine.Snapshot.Position);
+        engine.Stop();
+    }
+
+    [Fact]
     public async Task ChangedEventFires()
     {
         var (engine, src) = Make(new ScriptedRecognizer(ScriptedRecognizer.Match(Track("A"))));

@@ -31,6 +31,11 @@ public sealed class NowPlayingEngine
         public Func<CaptureStatus>? CaptureCheck { get; set; }
         public double BlockedAfterFailed { get; set; } = 3;
         public double BlockedAfterUnknown { get; set; } = 60;
+        /// <summary>What the OS media controls say is playing (null = no hint; Sika then works on sound alone).
+        /// Read every tick, so it can be switched on and off while running.</summary>
+        public Func<MediaHint?>? MediaHint { get; set; }
+        /// <summary>After the media controls change item, listen this long (to the new audio only) before re-identifying.</summary>
+        public double HintListenSeconds { get; set; } = 5;
     }
 
     /// <summary>Called whenever the displayed state changes, on the SynchronizationContext that called Start (the UI thread).</summary>
@@ -68,6 +73,11 @@ public sealed class NowPlayingEngine
     private DateTime? _digitalSilenceSince;
     /// <summary>A user-requested re-identify is waiting for its result.</summary>
     private bool _userReidentifyPending;
+    // Media hint (loop-owned)
+    private string? _hintKey;                 // last item the media controls reported as playing
+    private string? _hintKeyAtTrack;          // the item that was playing when the current song was (re)matched
+    private DateTime? _hintChangedAt;         // the media controls moved to another item: re-identify from here
+    private bool _holdingQuiet;               // quiet, but the same item still plays: clock keeps running
 
     /// <summary>Last known capture status (for diagnostics).</summary>
     public CaptureStatus CaptureStatus { get { lock (_lock) return _capture; } }
@@ -229,6 +239,26 @@ public sealed class NowPlayingEngine
         var silent = _ring.IsSilent(now);
         var state = Current;
 
+        // Media hint: the media controls moved on to another item (next song, another video) → re-identify with
+        // audio from that moment on, and accept the new song on one match. Shazam still decides what it is.
+        var hint = Settings.MediaHint?.Invoke();
+        if (hint is { Playing: true })
+        {
+            if (_hintKey is not null && hint.Key != _hintKey)
+            {
+                _hintChangedAt = now;
+                _resumedAt = now;
+                Log.Info($"engine: media controls now show {hint}; re-identifying");
+            }
+            _hintKey = hint.Key;
+        }
+        // Quiet, but the item the song was matched on is still playing (a soft intro, bridge or fade): not a pause,
+        // so the lyrics clock keeps running.
+        var wasHolding = _holdingQuiet;
+        _holdingQuiet = silent && state.Track is not null && hint is { Playing: true } && hint.Key == _hintKeyAtTrack;
+        if (_holdingQuiet && !wasHolding) Log.Info($"engine: quiet, but {hint!.App} is still playing; clock keeps running");
+        var paused = silent && !_holdingQuiet;
+
         // "Can't hear" hint. Pure digital silence happens both when capture is broken AND when nothing is playing,
         // so ask the capture for its real status instead of guessing from silence.
         if (_ring.Level > -119) { _heardSound = true; _digitalSilenceSince = null; }
@@ -257,16 +287,17 @@ public sealed class NowPlayingEngine
         }
 
         // Silence edges → pause / resume
-        if (silent && !_wasSilent)
+        if (paused && !_wasSilent)
         {
             if (_clock.Running)
             {
-                _clock.Pause(_ring.QuietStartedAt ?? now);
+                // After a held quiet stretch the pause is "now" (the media controls just said so), not its start.
+                _clock.Pause(wasHolding ? now : _ring.QuietStartedAt ?? now);
                 Log.Info($"engine: silence → paused at {_clock.Position():0.0}s");
             }
             Update(s => s with { Status = PlaybackStatus.Paused });
         }
-        else if (!silent && _wasSilent)
+        else if (!paused && _wasSilent)
         {
             _resumedAt = now;
             _scheduler.SoundResumed();
@@ -282,7 +313,7 @@ public sealed class NowPlayingEngine
                 Update(s => s with { Status = PlaybackStatus.Searching });
             }
         }
-        _wasSilent = silent;
+        _wasSilent = paused;
 
         // Song over? (position well past the length the lyrics were timed for)
         if (state.Track is { } t0 && _clock.Running && state.Lyrics?.Duration is { } d && d > 0
@@ -307,10 +338,18 @@ public sealed class NowPlayingEngine
         if (forced) _userReidentifyPending = true;
         PublishIdentifying(silent);
         var audible = _ring.AudibleSeconds(now);
-        if (_scheduler.ShouldAttempt(now, phase, silent, audible, forced))
+        // After a media-controls change, only audio from after the change counts (the old song is in the ring too).
+        var hintDue = false;
+        if (_hintChangedAt is { } hc)
+        {
+            audible = Math.Min(audible, (now - hc).TotalSeconds);
+            hintDue = audible >= Math.Max(3, Settings.HintListenSeconds);   // Shazam needs ≥ 3 s
+        }
+        if (_scheduler.ShouldAttempt(now, phase, silent, audible, forced || hintDue))
         {
             lock (_lock) _reidentifyRequested = false;
             _scheduler.DidAttempt(now);
+            if (hintDue) _hintChangedAt = null;
             var clip = state.Track is null ? Settings.ClipSeconds : Settings.TrackingClipSeconds;
             await Recognize(Math.Min(clip, audible), now, ct).ConfigureAwait(false);
             if (forced) _userReidentifyPending = false;
@@ -365,6 +404,7 @@ public sealed class NowPlayingEngine
                         if (Math.Abs(drift) > Settings.SeekThreshold)
                             Log.Info($"engine: resync {drift:+0.0;-0.0}s → {posAtClipEnd:0.0}s");
                         _clock.Set(posAtClipEnd, clipEnd);
+                        _hintKeyAtTrack = _hintKey;
                         if (Current.Status == PlaybackStatus.Uncertain) Update(s => s with { Status = PlaybackStatus.Tracking });
                         break;
                     case TrackSwitcher.Decision.Pending p:
@@ -374,6 +414,7 @@ public sealed class NowPlayingEngine
                         _clock.Set(posAtClipEnd, clipEnd);
                         _trackSince = DateTime.UtcNow;
                         _resumedAt = null;                              // the fresh window is used up
+                        _hintKeyAtTrack = _hintKey;
                         var prefs = _prefs?[sw.Track.Id] ?? new TrackPrefs();
                         Update(s => s with
                         {
@@ -414,7 +455,7 @@ public sealed class NowPlayingEngine
     private void PublishIdentifying(bool silent)
     {
         var cur = Current;
-        var identifying = !silent && (cur.Track is null || _switcher.IsConfirming || _userReidentifyPending);
+        var identifying = !silent && (cur.Track is null || _switcher.IsConfirming || _userReidentifyPending || _hintChangedAt is not null);
         if (identifying != cur.IsIdentifying) Update(s => s with { IsIdentifying = identifying });
     }
 
@@ -423,6 +464,7 @@ public sealed class NowPlayingEngine
         _switcher.Reset();
         _clock = new PlaybackClock();
         _misses = 0;
+        _hintKeyAtTrack = null;
         _resumedAt = DateTime.UtcNow;                // treat what comes next as a fresh song
         _scheduler.SoundResumed();
         Update(s => s with

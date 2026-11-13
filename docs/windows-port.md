@@ -145,10 +145,11 @@ Settled (2026-11-13):
 - **A separate Windows PC** for running and testing, with **Claude Code running on that PC** and the repo pulled from GitHub (§3.6, §6). Not SSH from the Mac.
 - **Windows 11 only** (22H2+); no Windows 10 support.
 - **Build all of W0–W4 at once** (2026-11-13).
+- **Windows media controls as a hint** (2026-11-14, Windows only for now): `WinMediaSessions` (`Sika.Windows`) polls `GlobalSystemMediaTransportControlsSessionManager` once a second and gives the engine a `MediaHint` (app, title, artist, playing). Shazam still decides the song. The engine uses it for two things: (1) when the playing item changes, it listens `HintListenSeconds` (5 s) to the new audio only, re-identifies at once and accepts the new song on one match; (2) when the sound goes quiet but the item the song was matched on still plays, the clock keeps running (a soft intro or bridge is not a pause). Not used for pause detection (the 1.5 s silence gate is already back-dated to the start of the silence) or for lyrics lookup (YouTube titles and channel names are not song metadata). Setting: General → "Use Windows media controls…" (on). Live check: YouTube Next → new song identified 7 s later.
 
 Open:
 1. **Menu-bar replacement extras**: also add the taskbar-strip preset of the panel, or not? (Not built.)
-2. **Optional**: Windows has a public "now playing" API (`GlobalSystemMediaTransportControlsSessionManager`) that knows title, position and pause state for Spotify, browsers, etc. Sika is Shazam-only by choice, so this stays off unless you want it as a hint (e.g. faster pause detection).
+2. ~~Windows "now playing" API as a hint~~: **done** (2026-11-14), see below.
 
 ## 8. Build status (2026-11-13)
 

@@ -28,6 +28,8 @@
                                   SelectedValue="{Binding RecognitionInterval}" />
                     </Grid>
                     <TextBlock Style="{StaticResource Caption}" Text="Shorter catches song changes sooner; longer sends fewer requests to Shazam." />
+                    <CheckBox Content="Use Windows media controls to notice song changes sooner" IsChecked="{Binding UseMediaControls}" />
+                    <TextBlock Style="{StaticResource Caption}" Text="When Spotify, a browser or a player moves on to the next song, Sika identifies it right away. It also keeps the lyrics running through very quiet parts. Shazam still decides which song it is." />
 
                     <TextBlock Style="{StaticResource SectionHeader}" Text="Tray icon" />
                     <CheckBox Content="Show pronunciation instead of Japanese / Korean / Chinese script in the tooltip" IsChecked="{Binding ShowPronunciation}" />
