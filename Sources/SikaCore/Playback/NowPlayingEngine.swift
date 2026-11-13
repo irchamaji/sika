@@ -90,6 +90,7 @@ public final class NowPlayingEngine: @unchecked Sendable {
     private var _snapshot = NowPlaying()
     private var reidentifyRequested = false
     private var lyricsReloadRequested = false
+    private var pendingTrackingInterval: TimeInterval?
     private var loopTask: Task<Void, Never>?
 
     // Loop-owned state (only touched from the loop task)
@@ -177,6 +178,11 @@ public final class NowPlayingEngine: @unchecked Sendable {
         Log.info("engine: re-identify requested")
     }
 
+    /// Change the steady re-match interval while running (applied on the next tick).
+    public func setTrackingInterval(_ seconds: TimeInterval) {
+        lock.withLock { pendingTrackingInterval = max(3, seconds) }
+    }
+
     /// Shift lyrics for the current song (saved per song). Positive = lyrics earlier.
     public func adjustOffset(by delta: Double) {
         guard let id = current.track?.id else { return }
@@ -212,6 +218,12 @@ public final class NowPlayingEngine: @unchecked Sendable {
     private var current: NowPlaying { lock.withLock { _snapshot } }
 
     private func tick() async {
+        if let interval = lock.withLock({ () -> TimeInterval? in
+            defer { pendingTrackingInterval = nil }; return pendingTrackingInterval
+        }) {
+            scheduler.config.trackingInterval = interval
+            Log.info("engine: re-match interval set to \(Int(interval))s")
+        }
         let now = Date()
         let silent = ring.isSilent(at: now)
         let state = current

@@ -93,7 +93,36 @@ Original scope:
 - **History:** last 200 recognised songs (JSON).
 - **Done when:** a 1-hour mixed session (Spotify, YouTube, Apple Music) needs no manual fixes except offsets.
 
-### M2 · Everyday UI (medium–large)
+### M2 · Everyday UI (medium–large) ✅ done 2026-11-13
+
+Delivered:
+- **Floating lyrics panel:** a non-activating `NSPanel` on all Spaces and over full-screen apps.
+  - Drag to move, drag the edges to resize; the position is remembered.
+  - Hover controls: re-identify, timing −/+, hide.
+  - Click-through option; hides on pause.
+- **Karaoke scroll:** each line keeps its identity, so the next line slides up and grows into the current slot (your feedback: lines must move, not refresh). The pronunciation fades in under the current line.
+- **Settings window:**
+  - General: interval, menu bar, launch at login via `SMAppService`.
+  - Lyrics Panel: size, bold, colour, background, alignment, behaviour.
+  - Shortcuts.
+  - About: folders, log, permission.
+- **Global hotkeys (Carbon):**
+
+  | Shortcut | Action |
+  |---|---|
+  | ⌃⌥⌘L | show / hide panel |
+  | ⌃⌥⌘R | re-identify |
+  | ⌃⌥⌘] / ⌃⌥⌘[ | lyrics earlier / later |
+  | ⌃⌥⌘P | pronunciation on / off |
+
+- **Permission onboarding:** when sika only hears silence, the panel and the menu say so, with a button to the Screen & System Audio Recording settings.
+- **`PanelContent`:** pure, unit-tested display rules.
+- **`Sika --render-preview <dir>`:** renders the panel to PNGs for design review, with no screen permission needed.
+- 76 tests.
+
+Not done here: customisable shortcuts and the blur preview in renders (ImageRenderer can't draw `NSVisualEffectView`).
+
+Original scope:
 - **Menu bar:** the current line (max width, truncation), and a menu with the song, re-identify now, pause listening, offset −/+, show/hide panel, settings, quit.
 - **Floating panel:**
   - non-activating `NSPanel` on all Spaces, draggable, remembers position, optional click-through;

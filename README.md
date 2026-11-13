@@ -51,9 +51,10 @@ The log is also written to `~/Library/Logs/sika/sika.log` (menu → Open Log).
 | `Sources/SikaCore/Recognition/Scheduling.swift` | `RecognitionScheduler` (when to match, backoff), `TrackSwitcher` (two-match rule) |
 | `Sources/SikaCore/Store` | JSON stores in `~/Library/Application Support/sika`: per-song prefs (offset, instrumental), history, lyrics cache |
 | `Sources/SikaCore/Lyrics/LyricsChain.swift` | Local `.lrc` folder → cached LRCLIB |
-| `Sources/Sika` | Menu-bar app: current line in the menu bar; menu with song, timing ±, instrumental, reload lyrics, recent songs, audio level |
+| `Sources/SikaCore/Playback/PanelContent.swift` | What the floating panel shows (lines with stable ids for the scroll animation) |
+| `Sources/Sika` | The app: menu bar, floating lyrics panel (`LyricsPanel`), settings window, global hotkeys, `--render-preview` |
 | `Sources/sika-cli` | Debug CLI |
-| `Tests/SikaCoreTests` | 52 tests: signature, Shazam parsing, LRC, ranking, clock, ring buffer, scheduler, switching, stores, lyrics chain, engine behaviour |
+| `Tests/SikaCoreTests` | 76 tests: panel content, romanizer, signature, Shazam parsing, LRC, ranking, clock, ring buffer, scheduler, switching, stores, lyrics chain, engine behaviour |
 
 ## Research docs
 

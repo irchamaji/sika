@@ -1,0 +1,80 @@
+import AppKit
+import SwiftUI
+
+/// All user preferences, persisted in UserDefaults. Observed by the panel and the settings window.
+final class AppSettings: ObservableObject {
+    static let shared = AppSettings()
+    private let d = UserDefaults.standard
+
+    enum PanelBackground: String, CaseIterable, Identifiable {
+        case blur, solid, none
+        var id: String { rawValue }
+        var label: String { ["blur": "Blur", "solid": "Solid", "none": "None"][rawValue]! }
+    }
+
+    enum PanelAlignment: String, CaseIterable, Identifiable {
+        case leading, center, trailing
+        var id: String { rawValue }
+        var label: String { ["leading": "Left", "center": "Center", "trailing": "Right"][rawValue]! }
+        var text: TextAlignment { [.leading: .leading, .center: .center, .trailing: .trailing][self]! }
+        var horizontal: HorizontalAlignment { [.leading: .leading, .center: .center, .trailing: .trailing][self]! }
+    }
+
+    // MARK: General
+    @Published var recognitionInterval: Double { didSet { d.set(recognitionInterval, forKey: "recognitionInterval") } }
+    @Published var showPronunciation: Bool { didSet { d.set(showPronunciation, forKey: "showPronunciation") } }
+
+    // MARK: Menu bar
+    @Published var menuBarLyrics: Bool { didSet { d.set(menuBarLyrics, forKey: "menuBarLyrics") } }
+    @Published var menuBarChars: Int { didSet { d.set(menuBarChars, forKey: "menuBarChars") } }
+
+    // MARK: Floating panel
+    @Published var panelVisible: Bool { didSet { d.set(panelVisible, forKey: "panelVisible") } }
+    @Published var panelShowNextLine: Bool { didSet { d.set(panelShowNextLine, forKey: "panelShowNextLine") } }
+    @Published var panelShowPronunciation: Bool { didSet { d.set(panelShowPronunciation, forKey: "panelShowPronunciation") } }
+    @Published var panelFontSize: Double { didSet { d.set(panelFontSize, forKey: "panelFontSize") } }
+    @Published var panelBold: Bool { didSet { d.set(panelBold, forKey: "panelBold") } }
+    @Published var panelTextColor: Color { didSet { d.set(panelTextColor.hex, forKey: "panelTextColor") } }
+    @Published var panelBackground: PanelBackground { didSet { d.set(panelBackground.rawValue, forKey: "panelBackground") } }
+    @Published var panelAlignment: PanelAlignment { didSet { d.set(panelAlignment.rawValue, forKey: "panelAlignment") } }
+    @Published var panelClickThrough: Bool { didSet { d.set(panelClickThrough, forKey: "panelClickThrough") } }
+    @Published var panelHideWhenPaused: Bool { didSet { d.set(panelHideWhenPaused, forKey: "panelHideWhenPaused") } }
+
+    private init() {
+        let ud = UserDefaults.standard
+        func bool(_ k: String, _ def: Bool) -> Bool { ud.object(forKey: k) as? Bool ?? def }
+        func dbl(_ k: String, _ def: Double) -> Double { ud.object(forKey: k) as? Double ?? def }
+        recognitionInterval = dbl("recognitionInterval", 10)
+        showPronunciation = bool("showPronunciation", true)
+        menuBarLyrics = bool("menuBarLyrics", true)
+        menuBarChars = ud.object(forKey: "menuBarChars") as? Int ?? 48
+        panelVisible = bool("panelVisible", true)
+        panelShowNextLine = bool("panelShowNextLine", true)
+        panelShowPronunciation = bool("panelShowPronunciation", true)
+        panelFontSize = dbl("panelFontSize", 24)
+        panelBold = bool("panelBold", true)
+        panelTextColor = Color(hex: ud.string(forKey: "panelTextColor") ?? "") ?? .white
+        panelBackground = PanelBackground(rawValue: ud.string(forKey: "panelBackground") ?? "") ?? .blur
+        panelAlignment = PanelAlignment(rawValue: ud.string(forKey: "panelAlignment") ?? "") ?? .center
+        panelClickThrough = bool("panelClickThrough", false)
+        panelHideWhenPaused = bool("panelHideWhenPaused", true)
+    }
+}
+
+extension Color {
+    init?(hex: String) {
+        var s = hex.trimmingCharacters(in: .whitespaces)
+        if s.hasPrefix("#") { s.removeFirst() }
+        guard s.count == 6 || s.count == 8, let v = UInt64(s, radix: 16) else { return nil }
+        let a = s.count == 8 ? Double(v & 0xFF) / 255 : 1
+        let rgb = s.count == 8 ? v >> 8 : v
+        self.init(.sRGB, red: Double((rgb >> 16) & 0xFF) / 255, green: Double((rgb >> 8) & 0xFF) / 255,
+                  blue: Double(rgb & 0xFF) / 255, opacity: a)
+    }
+
+    var hex: String {
+        let c = NSColor(self).usingColorSpace(.sRGB) ?? .white
+        return String(format: "#%02X%02X%02X%02X", Int(c.redComponent * 255), Int(c.greenComponent * 255),
+                      Int(c.blueComponent * 255), Int(c.alphaComponent * 255))
+    }
+}

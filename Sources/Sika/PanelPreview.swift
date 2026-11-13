@@ -1,0 +1,66 @@
+import AppKit
+import SikaCore
+import SwiftUI
+
+/// Renders the lyrics panel with sample content to PNG files (debug / design review).
+/// Uses ImageRenderer, so no screen-recording permission is needed. The blur background
+/// is an AppKit view that ImageRenderer can't draw, so previews use "solid" and "none".
+enum PanelPreview {
+    @MainActor
+    static func render(to dir: URL) {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let settings = AppSettings.shared
+        let actions = PanelActions(reidentify: {}, earlier: {}, later: {}, hide: {}, openPrivacySettings: {})
+
+        func np(_ title: String, _ artist: String, _ lrc: String, line: Int?) -> NowPlaying {
+            var s = NowPlaying()
+            s.status = .tracking
+            s.track = RecognizedTrack(id: title, title: title, artist: artist, album: nil, isrc: nil, artworkURL: nil, offset: 0)
+            s.lyrics = Lyrics(source: "preview", lines: LRCParser.parse(lrc), plain: nil).withPronunciation()
+            s.lineIndex = line
+            return s
+        }
+        let t0 = Date(timeIntervalSince1970: 0), later = t0.addingTimeInterval(30)
+        var blocked = NowPlaying()
+        blocked.status = .searching
+        blocked.audioLooksBlocked = true
+        var searching = NowPlaying()
+        searching.status = .searching
+        searching.isIdentifying = true
+
+        let samples: [(String, NowPlaying, Date)] = [
+            ("1a-english-line1", np("Viva La Vida", "Coldplay", "[00:13]I used to rule the world\n[00:17]Seas would rise when I gave the word\n[00:19]Now in the morning, I sleep alone", line: 0), later),
+            ("1b-english-line2", np("Viva La Vida", "Coldplay", "[00:13]I used to rule the world\n[00:17]Seas would rise when I gave the word\n[00:19]Now in the morning, I sleep alone", line: 1), later),
+            ("2-japanese-lyric", np("夜に駆ける", "YOASOBI", "[00:01]沈むように溶けてゆくように\n[00:06]\n[00:09]二人だけの空が広がる夜に", line: 0), later),
+            ("3-korean-lyric", np("봄날", "BTS", "[00:17]보고 싶다, 이렇게 말하니까 더 보고 싶다\n[00:23]너희 사진을 보고 있어도 보고 싶다", line: 0), later),
+            ("4-title-intro", np("夜に駆ける", "YOASOBI", "[00:01]沈むように溶けてゆくように", line: nil), t0),
+            ("5-identifying", searching, t0),
+            ("6-permission", blocked, t0),
+        ]
+
+        let original = settings.panelBackground
+        for (background, suffix) in [(AppSettings.PanelBackground.solid, "solid"), (.none, "none")] {
+            settings.panelBackground = background
+            for (name, state, now) in samples {
+                let model = PanelModel()
+                model.content = PanelContent.make(for: state, songShownAt: t0, now: now)
+                let view = ZStack {
+                    // A busy "wallpaper" so the no-background variant shows how readable the text is.
+                    LinearGradient(colors: [.orange, .purple, .teal], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    LyricsPanelView(model: model, settings: settings, actions: actions)
+                        .frame(width: 760, height: 150)
+                        .padding(20)
+                }
+                .frame(width: 800, height: 190)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 2
+                if let image = renderer.nsImage, let tiff = image.tiffRepresentation,
+                   let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                    try? png.write(to: dir.appendingPathComponent("\(name)-\(suffix).png"))
+                }
+            }
+        }
+        settings.panelBackground = original
+        print("previews written to \(dir.path)")
+    }
+}

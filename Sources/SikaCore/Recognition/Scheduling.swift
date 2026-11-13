@@ -20,7 +20,7 @@ public struct RecognitionScheduler: Sendable, Equatable {
         case confirming                                  // current song + a pending different candidate
     }
 
-    public var config: Config
+    public var config: Config            // may be changed while running (e.g. interval setting)
     public private(set) var lastAttempt: Date = .distantPast
     public private(set) var notBefore: Date = .distantPast   // service hint or error backoff
     public private(set) var consecutiveErrors = 0
