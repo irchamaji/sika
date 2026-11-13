@@ -3,7 +3,7 @@
 #   2. publishes Sika.exe for win-x64 (self-contained: no .NET install needed to run it),
 #   3. packs it with Velopack into windows\dist\Releases (Sika-win-Setup.exe + update files).
 #
-# The version comes from version.env (README → Versioning); the package version is
+# The version comes from version.env (README -> Versioning); the package version is
 # <MARKETING_VERSION>-build.<CURRENT_PROJECT_VERSION> so every build counts as newer for updates.
 #
 # Usage (PowerShell, from anywhere):  windows\scripts\publish.ps1 [-SkipTests]
@@ -24,17 +24,17 @@ $out = 'windows\dist'
 $publish = "$out\publish"
 
 if (-not $SkipTests) {
-    Write-Host '▸ tests'
+    Write-Host '> tests'
     dotnet test windows\Sika.Windows.slnx --nologo -v quiet
     if ($LASTEXITCODE -ne 0) { throw 'tests failed' }
 }
 
-Write-Host "▸ publish Sika $version ($build) for win-x64"
+Write-Host "> publish Sika $version ($build) for win-x64"
 if (Test-Path $publish) { Remove-Item $publish -Recurse -Force }
 dotnet publish windows\src\Sika.App -c Release -r win-x64 --self-contained -o $publish --nologo -v quiet
 if ($LASTEXITCODE -ne 0) { throw 'publish failed' }
 
-Write-Host "▸ pack $packVersion"
+Write-Host "> pack $packVersion"
 New-Item -ItemType Directory -Force $out | Out-Null
 # Release notes: the [Unreleased] section (or this build's section) of CHANGELOG.md.
 $notes = "$out\release-notes.md"
@@ -57,5 +57,5 @@ Write-Host ''
 Write-Host "Done: $out\Releases"
 Get-ChildItem "$out\Releases" | ForEach-Object { $_.Name }
 Write-Host ''
-Write-Host 'Install: run Sika-win-Setup.exe (SmartScreen: More info → Run anyway).'
-Write-Host "Update:  Settings → About → Updates → $root\$out\Releases → Check for Updates."
+Write-Host 'Install: run Sika-win-Setup.exe (SmartScreen: More info -> Run anyway).'
+Write-Host "Update:  Settings -> About -> Updates -> $root\$out\Releases -> Check for Updates."

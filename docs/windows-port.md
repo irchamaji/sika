@@ -171,7 +171,9 @@ What W0 must confirm on the PC (in this order):
 W0 results so far (2026-11-13, Windows 11 Pro 26200, PC display languages id / en-US, Realtek output):
 - Step 1: `Sika.Core.Tests` 121/121 pass on Windows. `icu.dll` has Han-Latin, Any-Latin and Fullwidth-Halfwidth; pinyin and Cyrillic match the Mac. **The Japanese analyzer fails**: `JapanesePhoneticAnalyzer` is registered (`System32\InputMethod\JPN\Windows.Globalization.JapanesePhoneme.dll`), but activation throws `CLASS_E_CLASSNOTAVAILABLE` (0x80040111), because the Japanese IME dictionaries (`System32\IME\IMEJP\DICTS`) are only installed with the Japanese language feature. Without it the romanizer falls back to ICU, which reads kanji as **Mandarin** (夜に駆ける → "yèni qūkeru").
 - Step 2: `loopback-test` OK (996 Hz, −15 dBFS, even with the output muted). Panel, Settings and Lyrics windows look right in the demo screenshots (blur, rounded corners, Fluent theme). Fixed: the tray icon threw on every frame (H.NotifyIcon's `IconSource` can't take a `RenderTargetBitmap` and disposes the previous `Icon`), so icons are now built as `System.Drawing.Icon` from cached ICO bytes; `--render-preview` "hover" showed no controls (the fade hadn't run).
-- Steps 3–4: not done yet.
+- Step 3: a song playing on YouTube in Chrome (Bertaut, Nadin Amizah) was identified about 5 s after start, LRCLIB gave 41 synced lines, and the panel line matched the line shown in the video. The hands-on checklist is still to do.
+- Step 4: `publish.ps1` failed to parse in Windows PowerShell 5.1 (UTF-8 without BOM is read as ANSI, and the `→` bytes contain a quote character), so the script is now ASCII-only. With `-SkipTests` (the Japanese tests still fail) it builds `Sika-win-Setup.exe` 0.3.1-build.4. Install, open at login and update are still to do.
+- Japanese language feature: installing it from Settings was very slow on this PC; skipped for now.
 
 Known risks to watch in W0: the accent-policy blur (undocumented API) with rounded corners; WPF's Fluent theme (experimental) look; `JapanesePhoneticAnalyzer` long-input limit; muted output behaviour per driver.
 
