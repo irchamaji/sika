@@ -1,0 +1,32 @@
+<Project>
+  <!-- Shared settings for every project in the Windows solution. -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- Lets the Windows projects compile on macOS too (they only run on Windows). -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Company>Sika</Company>
+    <Product>Sika</Product>
+    <Authors>Sika</Authors>
+    <WindowsTfm>net10.0-windows10.0.22621.0</WindowsTfm>
+    <!-- Windows 11 only (22H2+). -->
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-windows'))">10.0.22621.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+
+  <!-- Version and build number come from the repo's version.env, shared with the Mac app (README → Versioning). -->
+  <PropertyGroup>
+    <SikaVersionFile>$(MSBuildThisFileDirectory)../version.env</SikaVersionFile>
+    <SikaVersionText Condition="Exists('$(SikaVersionFile)')">$([System.IO.File]::ReadAllText('$(SikaVersionFile)'))</SikaVersionText>
+    <SikaMarketingVersion>$([System.Text.RegularExpressions.Regex]::Match('$(SikaVersionText)', 'MARKETING_VERSION=([0-9.]+)').Groups[1].Value)</SikaMarketingVersion>
+    <SikaBuild>$([System.Text.RegularExpressions.Regex]::Match('$(SikaVersionText)', 'CURRENT_PROJECT_VERSION=([0-9]+)').Groups[1].Value)</SikaBuild>
+    <SikaMarketingVersion Condition="'$(SikaMarketingVersion)' == ''">0.0.0</SikaMarketingVersion>
+    <SikaBuild Condition="'$(SikaBuild)' == ''">0</SikaBuild>
+    <Version>$(SikaMarketingVersion)</Version>
+    <AssemblyVersion>$(SikaMarketingVersion).$(SikaBuild)</AssemblyVersion>
+    <FileVersion>$(SikaMarketingVersion).$(SikaBuild)</FileVersion>
+    <InformationalVersion>$(SikaMarketingVersion)+$(SikaBuild)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+</Project>

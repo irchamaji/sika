@@ -1,8 +1,10 @@
-# sika
+# Sika
 
 A replacement for **Dynamic Lyrics** (`com.bing.lyrics`, Mac App Store id 6476125287), with room to grow into more use cases.
 
 - **Plan:** [docs/mvp-plan.md](docs/mvp-plan.md): menu-bar app, Shazam on system audio, LRCLIB lyrics.
+- **Later:** [docs/roadmap.md](docs/roadmap.md): fixes from real use, then notch mode, more lyric sources, word-by-word, translation and more.
+- **Windows:** [windows/](windows/README.md): the Windows 11 port (C#), plan in [docs/windows-port.md](docs/windows-port.md).
 - **Prototype:** [prototype/](prototype/README.md): the original proof-of-concept CLI, superseded by the package below.
 - **Research:** the reverse-engineering docs below.
 
@@ -39,6 +41,27 @@ Install into `/Applications` (builds, quits the running copy, replaces it, launc
 ```bash
 scripts/install.sh
 ```
+
+### Versioning
+
+`MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` live in [version.env](version.env); `build-app.sh` writes them into the app's `CFBundleShortVersionString` and `CFBundleVersion`.
+
+- **Version** follows [semantic versioning](https://semver.org). The major version stays **0** until sika launches. Raise the minor for new features (0.4.0), the patch for fixes only (0.3.2), and go to 1.0.0 at launch. Numbers only: macOS takes no `-beta`.
+- **Build number** never resets: it keeps counting across versions and only goes up.
+- **Git tag** `v<version>+<build>` (e.g. `v0.3.1+4`) on the commit of every installed or distributed build. Tags stay local until you push them.
+- **[CHANGELOG.md](CHANGELOG.md)** lists the changes per build ([Keep a Changelog](https://keepachangelog.com)); new work goes under `[Unreleased]`. It is the one place that states the current version.
+
+For every build you install or hand to someone:
+
+```bash
+scripts/bump-build.sh                    # build +1; add --version 0.4.0 for a new feature release
+# in CHANGELOG.md rename [Unreleased] to [<version>+<build>] - <date>
+git commit -am "…"                       # the commit that holds the build
+scripts/install.sh                       # keeps the previous copy in ~/Backups/sika/
+scripts/tag-release.sh                   # tags HEAD as v<version>+<build>
+```
+
+`bump-build.sh` refuses a version that isn't `X.Y.Z` or a build number at or below the highest tag. `tag-release.sh` refuses a dirty tree or a version with no CHANGELOG section. `install.sh` warns when the build number is already tagged on another commit.
 
 Debug CLI (recognize a file clip, look up lyrics):
 

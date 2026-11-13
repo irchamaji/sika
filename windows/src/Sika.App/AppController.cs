@@ -1,0 +1,437 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using H.NotifyIcon;
+using Sika.App.Panel;
+using Sika.App.Windows;
+using Sika.Core.Audio;
+using Sika.Core.Playback;
+using Sika.Core.Store;
+using Sika.Core.Support;
+using Sika.Windows;
+
+namespace Sika.App;
+
+/// <summary>Wires the engine to the tray icon and menu, the floating lyrics panel, and the windows
+/// (the Mac's AppDelegate). The tray icon stands in for the Mac menu bar: same menu, and the current
+/// line in its tooltip.</summary>
+public sealed class AppController : IDisposable
+{
+    private readonly StartupOptions _options;
+    private readonly AppPaths _paths;
+    private readonly AppSettings _settings;
+    private NowPlayingEngine? _engine;
+    private IAudioSource? _source;
+    private TaskbarIcon? _tray;
+    private LyricsPanelWindow _panel = null!;
+    private SettingsWindow? _settingsWindow;
+    private LyricsWindow? _lyricsWindow;
+
+    // Menu items that change
+    private readonly ContextMenu _menu = new();
+    private readonly MenuItem _songItem = Info("Not listening");
+    private readonly MenuItem _lineItem = Info("");
+    private readonly MenuItem _pronunciationLineItem = Info("");
+    private readonly MenuItem _statusInfoItem = Info("");
+    private readonly MenuItem _levelItem = Info("");
+    private readonly MenuItem _outputItem = Info("");
+    private MenuItem _soundSettingsItem = null!;
+    private readonly MenuItem _adjustItem = new() { Header = "Adjust Lyrics" };
+    private readonly MenuItem _sourceItem = Info("");
+    private MenuItem _earlierItem = null!, _laterItem = null!, _resetOffsetItem = null!, _instrumentalItem = null!, _reloadItem = null!;
+    private MenuItem _panelToggle = null!, _pronunciationToggle = null!;
+    private readonly MenuItem _historyMenu = new() { Header = "Recent Songs" };
+    private readonly DispatcherTimer _menuTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+
+    // Display state
+    private NowPlaying _last = new();
+    private string? _shownTrackId;
+    private DateTime? _songShownAt;
+    private readonly DispatcherTimer _titleTimer = new() { Interval = TimeSpan.FromSeconds(MenuBarText.TitleSeconds + 0.05) };
+    private readonly DispatcherTimer _animationTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private int _animationFrame;
+    private static readonly double[] WaveFrames = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 0.8, 0.6, 0.4, 0.2];
+
+    public AppController(StartupOptions options)
+    {
+        _options = options;
+        _paths = options.Demo ? new AppPaths(Path.Combine(Path.GetTempPath(), "sika-demo")) : new AppPaths();
+        _settings = AppSettings.Load(_paths);
+    }
+
+    public void Start()
+    {
+        Log.Info($"app: Sika {Version} starting{(_options.Demo ? " (demo)" : "")}");
+        var actions = new PanelActions
+        {
+            Reidentify = Reidentify,
+            Earlier = () => _engine?.AdjustOffset(0.25),
+            Later = () => _engine?.AdjustOffset(-0.25),
+            Hide = () => _settings.PanelVisible = false,
+            OpenSoundSettings = OpenSoundSettings,
+            OpenSettings = () => ShowSettings(SettingsWindow.Tab.Panel),
+            OpenLyricsWindow = ShowLyricsWindow,
+        };
+        _panel = new LyricsPanelWindow(_settings, actions);
+
+        BuildMenu();
+        _tray = new TaskbarIcon
+        {
+            IconSource = TrayIcons.Note(false),
+            ToolTipText = "Sika",
+            ContextMenu = _menu,
+            MenuActivation = H.NotifyIcon.Core.PopupActivationMode.LeftOrRightClick,
+            NoLeftClickDelay = true,
+        };
+        _tray.ForceCreate(enablesEfficiencyMode: false);   // efficiency mode would throttle audio and animations
+
+        _titleTimer.Tick += (_, _) => { _titleTimer.Stop(); Refresh(); };
+        _animationTimer.Tick += (_, _) => AdvanceAnimation();
+        _menuTimer.Tick += (_, _) => RefreshLiveMenuItems();
+        _settings.PropertyChanged += SettingsChanged;
+        SystemEvents_ThemeChanged();
+
+        StartEngine();
+        Render(_engine?.Snapshot ?? new NowPlaying());
+
+        foreach (var w in _options.Show)
+        {
+            if (w == "settings") ShowSettings(SettingsWindow.Tab.Panel);
+            if (w == "lyrics") ShowLyricsWindow();
+        }
+        if (_options.ScreenshotDir is { } dir) _ = Screenshots.RunAsync(dir, _options, _panel, () => _engine?.Snapshot);
+    }
+
+    public static string Version =>
+        typeof(AppController).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build} ({v.Revision})" : "dev";
+
+    // MARK: Menu
+
+    private static MenuItem Info(string text) =>
+        new() { Header = new TextBlock { Text = text }, IsEnabled = false };   // TextBlock: no "_" access keys in song titles
+
+    private static void SetText(MenuItem item, string text)
+    {
+        if (item.Header is TextBlock tb) tb.Text = text; else item.Header = new TextBlock { Text = text };
+        item.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private static MenuItem Item(string title, Action action, bool checkable = false)
+    {
+        var i = new MenuItem { Header = new TextBlock { Text = title }, IsCheckable = checkable };
+        i.Click += (_, _) => action();
+        return i;
+    }
+
+    /// <summary>Now playing (read-only) → this song → what to show → app. Rarely used things live in submenus.</summary>
+    private void BuildMenu()
+    {
+        // Now playing
+        foreach (var i in new[] { _songItem, _lineItem, _pronunciationLineItem, _statusInfoItem }) _menu.Items.Add(i);
+        _soundSettingsItem = Item("Open Sound Settings…", OpenSoundSettings);
+        _menu.Items.Add(_soundSettingsItem);
+        _menu.Items.Add(new Separator());
+
+        // This song
+        _menu.Items.Add(Item("Show All Lyrics…", ShowLyricsWindow));
+        _menu.Items.Add(Item("Re-identify Song", Reidentify));
+        _earlierItem = Item("Lyrics Earlier (+0.25 s)", () => _engine?.AdjustOffset(0.25));
+        _laterItem = Item("Lyrics Later (−0.25 s)", () => _engine?.AdjustOffset(-0.25));
+        _resetOffsetItem = Item("Reset Timing", () => _engine?.ResetOffset());
+        _instrumentalItem = Item("Instrumental (No Lyrics)", () => { if (_engine is { } e) e.SetInstrumental(!e.Snapshot.IsInstrumental); }, checkable: true);
+        _reloadItem = Item("Reload Lyrics", () => _engine?.ReloadLyrics());
+        foreach (var i in new Control[] { _earlierItem, _laterItem, _resetOffsetItem, new Separator(), _instrumentalItem, _reloadItem, new Separator(), _sourceItem })
+            _adjustItem.Items.Add(i);
+        _menu.Items.Add(_adjustItem);
+        _menu.Items.Add(new Separator());
+
+        // Show lyrics in…
+        _panelToggle = Item("Show Lyrics Panel", () => _settings.PanelVisible = !_settings.PanelVisible, checkable: true);
+        _pronunciationToggle = Item("Show Pronunciation", () =>
+        {
+            var on = !(_settings.ShowPronunciation && _settings.PanelShowPronunciation);
+            _settings.ShowPronunciation = on;
+            _settings.PanelShowPronunciation = on;
+        }, checkable: true);
+        _pronunciationToggle.ToolTip = "Romanised Japanese, Korean and Chinese lyrics";
+        _menu.Items.Add(_panelToggle);
+        _menu.Items.Add(_pronunciationToggle);
+        _menu.Items.Add(new Separator());
+
+        // App
+        _menu.Items.Add(_historyMenu);
+        var troubleshooting = new MenuItem { Header = "Troubleshooting" };
+        foreach (var i in new Control[]
+                 {
+                     _levelItem, _outputItem, new Separator(),
+                     Item("Copy Diagnostics", CopyDiagnostics), Item("Open Lyrics Folder", () => OpenFolder(_paths.LocalLyrics)),
+                     Item("Open Log", () => OpenPath(Log.FilePath)), Item("Open Sound Settings…", OpenSoundSettings),
+                 })
+            troubleshooting.Items.Add(i);
+        _menu.Items.Add(troubleshooting);
+        _menu.Items.Add(Item("Settings…", () => ShowSettings(null)));
+        _menu.Items.Add(new Separator());
+        _menu.Items.Add(Item("Quit Sika", Quit));
+
+        _menu.Opened += (_, _) => { RefreshLiveMenuItems(); RefreshHistory(); _menuTimer.Start(); };
+        _menu.Closed += (_, _) => _menuTimer.Stop();
+        SyncToggles();
+    }
+
+    private void SyncToggles()
+    {
+        _panelToggle.IsChecked = _settings.PanelVisible;
+        _pronunciationToggle.IsChecked = _settings.ShowPronunciation && _settings.PanelShowPronunciation;
+    }
+
+    /// <summary>Live bits (level, position, output device) while the menu is open.</summary>
+    private void RefreshLiveMenuItems()
+    {
+        if (_engine is not { } engine) return;
+        var s = engine.Snapshot;
+        SetText(_levelItem, $"Audio level: {s.LevelDb:0} dB{(s.LevelDb <= -119 ? " (no signal)" : "")}");
+        var output = (_source as WasapiLoopbackSource)?.Output();
+        SetText(_outputItem, output is null ? "Output: —" : $"Output: {output.Device}{(output.Muted ? " (muted)" : "")}");
+        if (s.Track is { } t && s.Status != PlaybackStatus.Idle)
+            SetText(_songItem, $"{t.Title} — {t.Artist}  ·  {Sika.Core.Lyrics.LyricsTiming.Clock(s.Position)}");
+    }
+
+    private void RefreshHistory()
+    {
+        _historyMenu.Items.Clear();
+        var entries = _engine?.History?.All.Take(15).ToList() ?? [];
+        if (entries.Count == 0) _historyMenu.Items.Add(Info("Nothing yet"));
+        foreach (var e in entries)
+            _historyMenu.Items.Add(Info($"{e.Date.ToLocalTime():HH:mm}  {e.Track.Title} — {e.Track.Artist}"));
+    }
+
+    // MARK: Engine
+
+    private void StartEngine()
+    {
+        var options = new NowPlayingEngine.Options();
+        options.Scheduler.TrackingInterval = _settings.RecognitionInterval;
+        try
+        {
+            if (_options.Demo)
+            {
+                var demo = DemoMode.Create(_paths, options);
+                _engine = demo.Engine;
+                _source = demo.Source;
+            }
+            else
+            {
+                _source = new WasapiLoopbackSource();
+                _engine = NowPlayingEngine.Standard(_paths, _source, options);
+            }
+            _engine.Changed += Render;
+            _engine.Start();
+        }
+        catch (Exception e)
+        {
+            Log.Info($"app: failed to start audio capture: {e.Message}");
+            SetText(_songItem, $"Audio capture failed: {e.Message}");
+        }
+    }
+
+    private void SettingsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        _engine?.SetTrackingInterval(_settings.RecognitionInterval);
+        _panel.ApplySettings();
+        SyncToggles();
+        Refresh();
+        _lyricsWindow?.Update(_last);
+    }
+
+    // MARK: Rendering
+
+    private void Render(NowPlaying np)
+    {
+        if (np.Track is { } track)
+            SetText(_songItem, $"{track.Title} — {track.Artist}");
+        else
+            SetText(_songItem, np.Status == PlaybackStatus.Idle ? "Not listening" : np.IsIdentifying ? "Identifying song…" : "Listening…");
+        SetText(_lineItem, np.IsInstrumental ? "♪ Instrumental" : np.CurrentLine is { } l ? (l.Text.Length == 0 ? "♪" : l.Text) : "");
+        var pron = np.IsInstrumental ? null : np.CurrentLine?.Pronunciation;
+        SetText(_pronunciationLineItem, pron is null ? "" : "   " + pron);
+
+        // Only say something here when it isn't the normal "playing with synced lyrics" case.
+        SetText(_statusInfoItem, (np.Status, np.AudioLooksBlocked) switch
+        {
+            (_, true) => "⚠️ Sika can’t hear your PC",
+            (PlaybackStatus.Paused, _) => "Paused (silence)",
+            (PlaybackStatus.Searching, _) => np.IsIdentifying ? "Identifying…" : "Waiting for music",
+            (PlaybackStatus.Uncertain, _) => "Not sure this song is still playing…",
+            (PlaybackStatus.Tracking, _) => np.IsInstrumental ? "" : np.Lyrics is { } ly ? (ly.IsSynced ? "" : "No synced lyrics for this song") : "No lyrics found",
+            _ => "",
+        });
+        _soundSettingsItem.Visibility = np.AudioLooksBlocked ? Visibility.Visible : Visibility.Collapsed;
+
+        var hasTrack = np.Track is not null;
+        _adjustItem.Header = np.LyricsOffset == 0 ? "Adjust Lyrics" : $"Adjust Lyrics ({np.LyricsOffset:+0.00;-0.00} s)";
+        _adjustItem.IsEnabled = hasTrack;
+        SetText(_sourceItem, np.Lyrics is { } src ? $"Source: {src.Source}" : "No lyrics source");
+        foreach (var i in new[] { _earlierItem, _laterItem, _instrumentalItem, _reloadItem }) i.IsEnabled = hasTrack;
+        _resetOffsetItem.IsEnabled = hasTrack && np.LyricsOffset != 0;
+        _instrumentalItem.IsChecked = np.IsInstrumental;
+
+        // New song → its title shows first (see MenuBarText / PanelContent for the rules).
+        if (np.Track?.Id != _shownTrackId)
+        {
+            _shownTrackId = np.Track?.Id;
+            _songShownAt = np.Track is null ? null : DateTime.UtcNow;
+            _titleTimer.Stop();
+            if (np.Track is not null) _titleTimer.Start();
+        }
+        _last = np;
+        Refresh();
+        _lyricsWindow?.Update(np);
+        SetAnimating(np.IsIdentifying);
+    }
+
+    private void Refresh()
+    {
+        // Tray tooltip = the Mac's menu-bar line (Windows limits tooltips to 127 characters).
+        var text = MenuBarText.Text(_last, _songShownAt, DateTime.UtcNow, maxChars: 110, pronunciation: _settings.ShowPronunciation);
+        if (_tray is not null)
+        {
+            _tray.ToolTipText = text.Length > 0 ? text : _last.Status switch
+            {
+                PlaybackStatus.Paused => "Sika: paused",
+                PlaybackStatus.Searching => _last.IsIdentifying ? "Sika: identifying…" : "Sika: waiting for music",
+                _ => "Sika",
+            };
+            if (!_animationTimer.IsEnabled)
+                _tray.IconSource = TrayIcons.Note(_last.Status is PlaybackStatus.Paused or PlaybackStatus.Uncertain);
+        }
+        var o = new PanelContent.Options { ShowNextLine = _settings.PanelShowNextLine, ShowPronunciation = _settings.PanelShowPronunciation };
+        _panel.Update(PanelContent.Make(_last, o, _songShownAt));
+    }
+
+    /// <summary>Pulsing waveform while identifying; a plain note otherwise.</summary>
+    private void SetAnimating(bool on)
+    {
+        if (on == _animationTimer.IsEnabled) return;
+        if (on)
+        {
+            _animationFrame = 0;
+            _animationTimer.Start();
+            AdvanceAnimation();
+        }
+        else
+        {
+            _animationTimer.Stop();
+            Refresh();
+        }
+    }
+
+    private void AdvanceAnimation()
+    {
+        if (_tray is null) return;
+        _tray.IconSource = TrayIcons.Wave(WaveFrames[_animationFrame++ % WaveFrames.Length]);
+    }
+
+    private void SystemEvents_ThemeChanged()
+    {
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, e) =>
+        {
+            if (e.Category != Microsoft.Win32.UserPreferenceCategory.General) return;
+            Application.Current.Dispatcher.BeginInvoke(() => { TrayIcons.ClearCache(); Refresh(); });
+        };
+    }
+
+    // MARK: Diagnostics
+
+    /// <summary>App state + recent log for bug reports. Never includes audio.</summary>
+    public string DiagnosticsText()
+    {
+        var s = _engine?.Snapshot ?? new NowPlaying();
+        var output = (_source as WasapiLoopbackSource)?.Output();
+        var lines = new List<string>
+        {
+            $"Sika {Version} (Windows)",
+            $"{Environment.OSVersion.VersionString} ({System.Runtime.InteropServices.RuntimeInformation.OSArchitecture})",
+            $"status: {s.Status}{(s.IsIdentifying ? " (identifying)" : "")}{(s.AudioLooksBlocked ? " — CAN'T HEAR THE PC" : "")}",
+            $"audio capture: {_engine?.CaptureStatus.ToString() ?? "-"}; output: {(output is null ? "-" : $"{output.Device}, {output.Format}, muted={output.Muted}, volume={output.Volume:0.00}")}",
+            $"audio level: {s.LevelDb:0} dBFS",
+            $"track: {(s.Track is { } t ? $"{t.Title} — {t.Artist} [{t.Id}] isrc={t.Isrc ?? "-"}" : "none")}",
+            $"position: {s.Position:0.0} s, offset {s.LyricsOffset:+0.00;-0.00;+0.00} s",
+            $"lyrics: {(s.Lyrics is { } l ? $"{l.Source}, {l.Lines.Count} lines, synced={l.IsSynced}" : "none")}{(s.IsInstrumental ? ", instrumental" : "")}",
+            $"pronunciation: ICU {Sika.Core.Lyrics.Icu.LibraryName ?? "missing"}",
+            $"settings: interval {(int)_settings.RecognitionInterval} s, panel {(_settings.PanelVisible ? "on" : "off")}, pronunciation {(_settings.ShowPronunciation ? "on" : "off")}",
+            "",
+            "--- last log lines ---",
+            "",
+        };
+        lines.AddRange(Log.Tail(80));
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    private void CopyDiagnostics()
+    {
+        try { Clipboard.SetText(DiagnosticsText()); } catch (System.Runtime.InteropServices.COMException) { }
+        Log.Info("app: diagnostics copied to clipboard");
+    }
+
+    // MARK: Windows
+
+    private void ShowSettings(SettingsWindow.Tab? tab)
+    {
+        _settingsWindow ??= new SettingsWindow(_settings, _paths, DiagnosticsText, () => (_source as WasapiLoopbackSource)?.Output());
+        _settingsWindow.ShowTab(tab);
+    }
+
+    private void ShowLyricsWindow()
+    {
+        if (_lyricsWindow is null)
+        {
+            _lyricsWindow = new LyricsWindow(_settings, new LyricsWindowActions
+            {
+                SyncToLine = i => _engine?.SyncToLine(i),
+                SetOffset = v => _engine?.SetOffset(v),
+                UseLyrics = l => _engine?.UseLyrics(l),
+                Reload = () => _engine?.ReloadLyrics(),
+                SetInstrumental = on => _engine?.SetInstrumental(on),
+                Reidentify = Reidentify,
+            }, () => _engine?.Snapshot.Position ?? 0);
+            _lyricsWindow.Closed += (_, _) => _lyricsWindow = null;
+        }
+        _lyricsWindow.Update(_last);
+        _lyricsWindow.Show();
+        _lyricsWindow.Activate();
+    }
+
+    // MARK: Actions
+
+    private void Reidentify() => _engine?.ReidentifyNow();
+
+    public static void OpenSoundSettings() => OpenPath("ms-settings:sound");
+
+    public static void OpenFolder(string path)
+    {
+        Directory.CreateDirectory(path);
+        OpenPath(path);
+    }
+
+    public static void OpenPath(string path)
+    {
+        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
+        catch (Exception e) when (e is Win32Exception or FileNotFoundException) { Log.Info($"app: can't open {path}: {e.Message}"); }
+    }
+
+    private void Quit()
+    {
+        Log.Info("app: quit");
+        Application.Current.Shutdown();
+    }
+
+    public void Dispose()
+    {
+        _engine?.Stop(stopAudio: true);
+        (_source as IDisposable)?.Dispose();
+        _tray?.Dispose();
+    }
+}

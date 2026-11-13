@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Debug CLI (the Mac's sika-cli). net10.0 runs anywhere (WAV files, lyrics, romanize);
+       the Windows build adds live listening, any audio format, and the loopback self-test. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net10.0;$(WindowsTfm)</TargetFrameworks>
+    <AssemblyName>sika-cli</AssemblyName>
+    <RootNamespace>Sika.Cli</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Sika.Core/Sika.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="$(TargetFramework.Contains('-windows'))">
+    <ProjectReference Include="../Sika.Windows/Sika.Windows.csproj" />
+  </ItemGroup>
+</Project>

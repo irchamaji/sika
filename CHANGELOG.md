@@ -1,0 +1,71 @@
+# Changelog
+
+All notable changes to sika. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html): the major version
+stays 0 until launch.
+
+Each installed or distributed build gets a git tag `v<version>+<build>`
+(e.g. `v0.3.1+4`). The build number never resets. How to cut a build:
+[README → Versioning](README.md#versioning).
+
+> **Numbering.** Builds 1–4 were numbered and tagged on 13 Nov 2026, after the
+> fact, one per milestone commit. Those app bundles still report version
+> `0.1` with the commit hash as build number.
+
+## [Unreleased]
+
+### Changed
+- The app reports its real version and a numeric build number (from
+  `version.env`) instead of `0.1` and a commit hash.
+- `scripts/install.sh` keeps the previous copy in `~/Backups/sika/` instead of
+  deleting it.
+
+### Added
+- `scripts/bump-build.sh` and `scripts/tag-release.sh` for versioned builds.
+- **Windows 11 port** in `windows/` (C# / .NET 10 / WPF), not yet run on
+  Windows: the same engine (Shazam fingerprint byte-identical to the Mac's),
+  a tray icon with the same menu and the current line in its tooltip, the
+  floating lyrics panel, Settings, Lyrics and Choose Lyrics windows, and an
+  installer built on the Mac (`windows/scripts/publish.sh`). Plan and status:
+  `docs/windows-port.md`.
+
+## [0.3.1+4] - 2026-11-13
+
+### Fixed
+- No more false "can't hear your Mac" warning after a song ends: sika asks
+  macOS for the real System Audio Recording status instead of guessing from
+  silence. The status is logged and included in Copy Diagnostics.
+
+## [0.3.0+3] - 2026-11-13
+
+### Added
+- **Lyrics window** (⌘⇧L): every line with timestamps and pronunciation;
+  click the line being sung to sync, timing editor, and Choose Other Lyrics
+  from LRCLIB with a free-text search. The choice sticks per song.
+- Lyrics panel appearance: size up to 56 pt, font style, colours for the
+  current and next line, background colour and opacity, hide hover controls.
+- Copy Diagnostics (app state and recent log lines, never audio).
+- `scripts/install.sh` installs `/Applications/Sika.app`.
+
+### Changed
+- The panel moves by dragging anywhere and resizes from its edges and corner.
+- The menu is reorganised around the current song.
+
+## [0.2.0+2] - 2026-11-13
+
+### Added
+- **Floating lyrics panel** on all Spaces and over full-screen apps, with a
+  karaoke scroll, pronunciation under the current line and hover controls.
+- Settings window: recognition interval, menu-bar lyrics, pronunciation, open
+  at login, panel appearance.
+- Global hotkeys (⌃⌥⌘ L, R, ], [, P).
+- Permission onboarding when sika hears only silence.
+
+## [0.1.0+1] - 2026-11-13
+
+### Added
+- First tracked build: menu-bar app that recognises what the Mac plays with
+  free Shazam on system audio and shows synced LRCLIB lyrics, with
+  pronunciation for Japanese, Korean and Chinese, per-song timing, local
+  `.lrc` override, lyrics cache and history.

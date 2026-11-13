@@ -1,0 +1,129 @@
+using System.ComponentModel;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Data;
+using System.Windows.Media;
+using Sika.App.Panel;
+using Sika.Core.Store;
+using Sika.Core.Support;
+using Sika.Windows;
+
+namespace Sika.App.Windows;
+
+/// <summary>The Settings window (the Mac's SettingsView): General, Lyrics Panel with a live preview, About.
+/// Every control writes straight into <see cref="AppSettings"/>, which saves and applies live.</summary>
+public partial class SettingsWindow : Window
+{
+    public enum Tab { General, Panel, About }
+
+    private readonly AppSettings _settings;
+    private readonly AppPaths _paths;
+    private readonly Func<string> _diagnostics;
+    private readonly Func<WasapiLoopbackSource.OutputInfo?> _output;
+    private readonly LyricsPanelView _preview;
+
+    public SettingsWindow(AppSettings settings, AppPaths paths, Func<string> diagnostics, Func<WasapiLoopbackSource.OutputInfo?> output)
+    {
+        InitializeComponent();
+        _settings = settings;
+        _paths = paths;
+        _diagnostics = diagnostics;
+        _output = output;
+        DataContext = settings;
+        IntervalBox.ItemsSource = new[] { (5.0, "5 seconds"), (10.0, "10 seconds"), (20.0, "20 seconds"), (30.0, "30 seconds") }
+            .Select(x => new { Seconds = x.Item1, Label = x.Item2 }).ToList();
+        LoginBox.IsChecked = LoginItem.IsEnabled;
+        VersionText.Text = AppController.Version;
+
+        // The real panel view with sample lyrics, over a colourful backdrop so transparency is visible.
+        _preview = new LyricsPanelView(settings, new PanelActions()) { Margin = new Thickness(14) };
+        PreviewHost.Background = new LinearGradientBrush(new GradientStopCollection
+        {
+            new(Color.FromRgb(0xFF, 0x95, 0x00), 0), new(Color.FromRgb(0xFF, 0x2D, 0x55), 0.35),
+            new(Color.FromRgb(0xAF, 0x52, 0xDE), 0.7), new(Color.FromRgb(0x30, 0xB0, 0xC7), 1),
+        }, new Point(0, 0), new Point(1, 1));
+        PreviewHost.Child = _preview;
+        _preview.SetContent(Sika.Core.Playback.PanelContent.Make(PanelPreview.SampleState()), animate: false);
+        settings.PropertyChanged += OnSettingsChanged;
+        Closed += (_, _) => settings.PropertyChanged -= OnSettingsChanged;
+        UpdateEnabledRows();
+    }
+
+    private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        PreviewHost.Height = Math.Max(150, _settings.PanelFontSize * 5.2);
+        _preview.ApplySettings();
+        UpdateEnabledRows();
+    }
+
+    private void UpdateEnabledRows()
+    {
+        var hasBackground = _settings.PanelBackground != PanelBackground.None;
+        BackgroundColorRow.IsEnabled = hasBackground;
+        OpacityRow.IsEnabled = hasBackground;
+    }
+
+    /// <summary>The window is reused: closing hides it.</summary>
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        e.Cancel = true;
+        Hide();
+    }
+
+    public void ShowTab(Tab? tab)
+    {
+        if (tab is { } t) Tabs.SelectedItem = t switch { Tab.Panel => PanelTab, Tab.About => AboutTab, _ => GeneralTab };
+        var o = _output();
+        OutputText.Text = o is null ? "No output device is being captured." : $"Listening to: {o.Device} ({o.Format}){(o.Muted ? " — muted" : "")}";
+        LoginBox.IsChecked = LoginItem.IsEnabled;
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    private void LoginBox_Click(object sender, RoutedEventArgs e)
+    {
+        try { LoginItem.Set(LoginBox.IsChecked == true); }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            MessageBox.Show(this, ex.Message, "Sika", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        LoginBox.IsChecked = LoginItem.IsEnabled;
+    }
+
+    private void ResetAppearance_Click(object sender, RoutedEventArgs e) => _settings.ResetPanelAppearance();
+    private void OpenLyricsFolder_Click(object sender, RoutedEventArgs e) => AppController.OpenFolder(_paths.LocalLyrics);
+    private void OpenDataFolder_Click(object sender, RoutedEventArgs e) => AppController.OpenFolder(_paths.Root);
+    private void OpenLog_Click(object sender, RoutedEventArgs e) => AppController.OpenPath(Log.FilePath);
+    private void OpenSound_Click(object sender, RoutedEventArgs e) => AppController.OpenSoundSettings();
+
+    private void CopyDiagnostics_Click(object sender, RoutedEventArgs e)
+    {
+        try { Clipboard.SetText(_diagnostics()); CopyButton.Content = "Copied ✓"; }
+        catch (System.Runtime.InteropServices.COMException) { CopyButton.Content = "Clipboard busy, try again"; }
+    }
+
+    private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        UpdateText.Text = "Checking…";
+        UpdateText.Text = await Updates.CheckAndApplyAsync(_settings.UpdateSource);
+    }
+}
+
+/// <summary>RadioButton ↔ enum value.</summary>
+public sealed class EnumToBoolConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => Equals(value, parameter);
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is true ? parameter : Binding.DoNothing;
+}
+
+/// <summary>0.55 → "55%".</summary>
+public sealed class PercentConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is double d ? $"{Math.Round(d * 100):0}%" : "";
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+}

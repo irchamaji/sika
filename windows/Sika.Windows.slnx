@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Sika.App/Sika.App.csproj" />
+    <Project Path="src/Sika.Cli/Sika.Cli.csproj" />
+    <Project Path="src/Sika.Core/Sika.Core.csproj" />
+    <Project Path="src/Sika.Windows/Sika.Windows.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Sika.Core.Tests/Sika.Core.Tests.csproj" />
+    <Project Path="tests/Sika.Windows.Tests/Sika.Windows.Tests.csproj" />
+  </Folder>
+</Solution>

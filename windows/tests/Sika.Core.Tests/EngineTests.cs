@@ -1,0 +1,291 @@
+using Sika.Core.Audio;
+using Sika.Core.Lyrics;
+using Sika.Core.Playback;
+using Sika.Core.Recognition;
+using Sika.Core.Store;
+using static Sika.Core.Tests.Signals;
+
+namespace Sika.Core.Tests;
+
+/// <summary>Engine tests run one at a time: they are timing-based.</summary>
+[CollectionDefinition("Engine", DisableParallelization = true)]
+public sealed class EngineCollection;
+
+[Collection("Engine")]
+public class EngineTests
+{
+    internal static NowPlayingEngine.Options Fast(double tracking = 0.1, double early = 0.1, double confirm = 0.1)
+    {
+        var o = new NowPlayingEngine.Options { TickInterval = 0.02, CaptureCheck = () => CaptureStatus.Working };
+        o.Scheduler.MinClipSeconds = 0.2;
+        o.Scheduler.SearchInterval = 0.1;
+        o.Scheduler.ConfirmInterval = confirm;
+        o.Scheduler.EarlyInterval = early;
+        o.Scheduler.TrackingInterval = tracking;
+        o.Scheduler.BackoffBase = 0.5;
+        return o;
+    }
+
+    private static (NowPlayingEngine, FakeSource) Make(IRecognizer rec, ILyricsProvider? lyrics = null, AppPaths? paths = null,
+                                                      NowPlayingEngine.Options? options = null, LyricsCache? cache = null)
+    {
+        var src = new FakeSource();
+        paths ??= TempPaths();
+        var e = new NowPlayingEngine(src, rec, lyrics ?? new StaticLyrics(), new TrackPrefsStore(paths), new HistoryStore(paths),
+                                     cache, options ?? Fast());
+        return (e, src);
+    }
+
+    [Fact]
+    public async Task IdentifiesLoadsLyricsTracksAndPausesOnSilence()
+    {
+        var track = new RecognizedTrack("k1", "Song", "Artist", null, null, null, 10);
+        var o = new NowPlayingEngine.Options { CaptureCheck = () => CaptureStatus.Working };
+        o.Scheduler.MinClipSeconds = 0.2;
+        var (engine, source) = Make(new ScriptedRecognizer(ScriptedRecognizer.Match(track)), options: o);
+        engine.Start();
+        source.Push(Melody(5));       // 5 s clip → offset 10 + 5 = position 15
+
+        Assert.True(await WaitUntil(3, () => engine.Snapshot.Lyrics is not null, 50));
+        var s = engine.Snapshot;
+        Assert.Equal(PlaybackStatus.Tracking, s.Status);
+        Assert.Equal(track, s.Track);
+        Assert.True(Math.Abs(s.Position - 15) < 1.0);
+        Assert.True(await WaitUntil(1, () => engine.Snapshot.CurrentLine?.Text == "first", 50));
+
+        // Silence for longer than the 1.5 s hold → paused, clock frozen.
+        source.Push(new short[1_600]);
+        Assert.True(await WaitUntil(3, () => engine.Snapshot.Status == PlaybackStatus.Paused, 50));
+        var frozen = engine.Snapshot.Position;
+        await Task.Delay(300);
+        Assert.Equal(frozen, engine.Snapshot.Position);
+        engine.Stop();
+    }
+
+    [Fact]
+    public async Task SwitchesOnlyAfterTwoMatches()
+    {
+        var rec = new ScriptedRecognizer(ScriptedRecognizer.Match(Track("A")), ScriptedRecognizer.Match(Track("A")),
+            ScriptedRecognizer.Match(Track("B")), ScriptedRecognizer.Match(Track("A")),
+            ScriptedRecognizer.Match(Track("B")), ScriptedRecognizer.Match(Track("B")));
+        var (engine, src) = Make(rec);
+        engine.Start();
+        src.Push(Melody(5));
+        Assert.True(await WaitUntil(3, () => engine.Snapshot.Track?.Id == "A"));
+        // A, A, B (pending), A (cancels), B (pending), B (switch)
+        Assert.True(await WaitUntil(3, () => engine.Snapshot.Track?.Id == "B"));
+        Assert.True(rec.Calls >= 6);
+        Assert.Equal(["B", "A"], engine.History!.All.Select(e => e.Track.Id));
+        engine.Stop();
+    }
+
+    [Fact]
+    public async Task OffsetShiftsLineAndPersists()
+    {
+        var paths = TempPaths();
+        var (engine, src) = Make(new ScriptedRecognizer(ScriptedRecognizer.Match(Track("A"))), paths: paths);
+        engine.Start();
+        src.Push(Melody(5));                     // position ≈ 15 → "first"
+        Assert.True(await WaitUntil(3, () => engine.Snapshot.CurrentLine?.Text == "first"));
+        engine.AdjustOffset(20);                 // 35 → "second"
+        Assert.True(await WaitUntil(1, () => engine.Snapshot.CurrentLine?.Text == "second"));
+        Assert.Equal(20, new TrackPrefsStore(paths)["A"].LyricsOffset);
+        engine.Stop();
+    }
+
+    [Fact]
+    public async Task ForgetsSongPastLyricsDuration()
+    {
+        var o = Fast();
+        o.TrackEndGrace = 1;
+        var (engine, src) = Make(new ScriptedRecognizer(ScriptedRecognizer.Match(Track("A")), ScriptedRecognizer.NoMatch),
+                                 new StaticLyrics(14), options: o);
+        engine.Start();
+        src.Push(Melody(5));                     // position ≈ 15 > 14 + 1 after ~1 s
+        Assert.True(await WaitUntil(3, () => engine.Snapshot.Track?.Id == "A"));
+        Assert.True(await WaitUntil(3, () => engine.Snapshot.Track is null && engine.Snapshot.Status == PlaybackStatus.Searching));
+        engine.Stop();
+    }
+
+    [Fact]
+    public async Task BacksOffAfterErrors()
+    {
+        var rec = new ScriptedRecognizer(ScriptedRecognizer.Fail);
+        var (engine, src) = Make(rec);
+        engine.Start();
+        src.Push(Melody(5));
+        await Task.Delay(1300);
+        // Without backoff ≈ 12 attempts in 1.3 s; with 0.5, 1, 2 s backoff: at most 3.
+        Assert.InRange(rec.Calls, 1, 3);
+        engine.Stop();
+    }
+
+    [Fact]
+    public async Task BecomesUncertainAfterMisses()
+    {
+        var o = Fast();
+        o.UncertainAfterMisses = 2;
+        var (engine, src) = Make(new ScriptedRecognizer(ScriptedRecognizer.Match(Track("A")), ScriptedRecognizer.NoMatch), options: o);
+        engine.Start();
+        src.Push(Melody(5));
+        Assert.True(await WaitUntil(3, () => engine.Snapshot.Status == PlaybackStatus.Uncertain));
+        Assert.Equal("A", engine.Snapshot.Track?.Id);       // keeps the song and lyrics meanwhile
+        engine.Stop();
+    }
+
+    [Fact]
+    public async Task SyncToLineAndSetOffset()
+    {
+        var paths = TempPaths();
+        var (engine, src) = Make(new ScriptedRecognizer(ScriptedRecognizer.Match(Track("A"))), paths: paths, options: Fast(tracking: 5, early: 5));
+        engine.Start();
+        src.Push(Melody(5));                                 // position ≈ 15 → "first" (12 s)
+        Assert.True(await WaitUntil(3, () => engine.Snapshot.CurrentLine?.Text == "first"));
+        engine.SyncToLine(2);                                // "second" (30 s) is being sung now
+        Assert.True(await WaitUntil(1, () => engine.Snapshot.CurrentLine?.Text == "second"));
+        Assert.True(Math.Abs(engine.Snapshot.LyricsOffset - 15) < 0.5);
+        Assert.True(Math.Abs(new TrackPrefsStore(paths)["A"].LyricsOffset - engine.Snapshot.LyricsOffset) < 0.001);
+        engine.SetOffset(0);
+        Assert.True(await WaitUntil(1, () => engine.Snapshot.CurrentLine?.Text == "first"));
+        engine.Stop();
+    }
+
+    [Fact]
+    public async Task UseLyricsReplacesAndIsCached()
+    {
+        var paths = TempPaths();
+        var cache = new LyricsCache(paths);
+        var (engine, src) = Make(new ScriptedRecognizer(ScriptedRecognizer.Match(Track("A"))), paths: paths,
+                                 options: Fast(tracking: 5, early: 5), cache: cache);
+        engine.Start();
+        src.Push(Melody(5));
+        Assert.True(await WaitUntil(3, () => engine.Snapshot.Lyrics is not null));
+        var chosen = new Lyrics.Lyrics("LRCLIB #77", LrcParser.Parse("[00:10]東京"), null);
+        engine.UseLyrics(chosen);
+        Assert.True(await WaitUntil(1, () => engine.Snapshot.Lyrics?.Source == "LRCLIB #77"));
+        Assert.Equal("dōng jīng", engine.Snapshot.Lyrics?.Lines[0].Pronunciation);   // pronunciation added
+        Assert.Equal("LRCLIB #77", cache.Get("A", DateTime.UtcNow)?.Lyrics?.Source);
+        engine.Stop();
+    }
+
+    [Fact]
+    public async Task IdentifyingWhileSearchingNotWhileTracking()
+    {
+        // ~1 s of failed searching (10 × 0.1 s) so the identifying state is easy to observe.
+        var steps = Enumerable.Repeat(ScriptedRecognizer.NoMatch, 10).Append(ScriptedRecognizer.Match(Track("A"))).ToArray();
+        var (engine, src) = Make(new ScriptedRecognizer(steps));
+        engine.Start();
+        Assert.False(engine.Snapshot.IsIdentifying);          // no audio yet
+        src.Push(Melody(5));
+        Assert.True(await WaitUntil(2, () => engine.Snapshot.IsIdentifying));
+        Assert.True(await WaitUntil(3, () => engine.Snapshot.Track?.Id == "A"));
+        Assert.True(await WaitUntil(1, () => !engine.Snapshot.IsIdentifying));
+        // Routine re-checks of the known song keep it off.
+        await Task.Delay(400);
+        Assert.False(engine.Snapshot.IsIdentifying);
+        engine.Stop();
+    }
+
+    [Fact]
+    public async Task IdentifyingWhileConfirmingANewSong()
+    {
+        var rec = new ScriptedRecognizer(ScriptedRecognizer.Match(Track("A")), ScriptedRecognizer.Match(Track("B")));
+        var (engine, src) = Make(rec, options: Fast(confirm: 0.6));
+        engine.Start();
+        src.Push(Melody(5));
+        Assert.True(await WaitUntil(3, () => engine.Snapshot.Track?.Id == "A"));
+        Assert.True(await WaitUntil(2, () => engine.Snapshot.IsIdentifying && engine.Snapshot.Track?.Id == "A"));
+        Assert.True(await WaitUntil(3, () => engine.Snapshot.Track?.Id == "B"));
+        Assert.True(await WaitUntil(1, () => !engine.Snapshot.IsIdentifying));
+        engine.Stop();
+    }
+
+    [Fact]
+    public async Task ChangedEventFires()
+    {
+        var (engine, src) = Make(new ScriptedRecognizer(ScriptedRecognizer.Match(Track("A"))));
+        var seen = new List<NowPlaying>();
+        engine.Changed += np => { lock (seen) seen.Add(np); };
+        engine.Start();
+        src.Push(Melody(5));
+        Assert.True(await WaitUntil(3, () => { lock (seen) return seen.Any(n => n.Track?.Id == "A" && n.Lyrics is not null); }));
+        engine.Stop();
+    }
+}
+
+[Collection("Engine")]
+public class CaptureHealthTests
+{
+    [Fact]
+    public void WorkingNeverWarnsEvenAfterLongSilence()
+    {
+        // Nothing playing for an hour must not say "can't hear your PC".
+        Assert.False(CaptureHealth.LooksBlocked(CaptureStatus.Working, 3600, false));
+        Assert.False(CaptureHealth.LooksBlocked(CaptureStatus.Working, 3600, true));
+    }
+
+    [Fact]
+    public void FailedWarnsQuickly()
+    {
+        Assert.False(CaptureHealth.LooksBlocked(CaptureStatus.Failed, 1, false));
+        Assert.True(CaptureHealth.LooksBlocked(CaptureStatus.Failed, 3, false));
+    }
+
+    [Fact]
+    public void UnknownOnlyWarnsIfNothingWasEverHeard()
+    {
+        Assert.False(CaptureHealth.LooksBlocked(CaptureStatus.Unknown, 59, false));
+        Assert.True(CaptureHealth.LooksBlocked(CaptureStatus.Unknown, 60, false));
+        Assert.False(CaptureHealth.LooksBlocked(CaptureStatus.Unknown, 3600, true));   // a song ended
+    }
+
+    private static (NowPlayingEngine, FakeSource) Engine(CaptureStatus s, double unknownAfter = 0.3)
+    {
+        var o = new NowPlayingEngine.Options
+        {
+            TickInterval = 0.02, CaptureCheck = () => s, BlockedAfterFailed = 0.2, BlockedAfterUnknown = unknownAfter,
+        };
+        var src = new FakeSource();
+        return (new NowPlayingEngine(src, new ScriptedRecognizer(ScriptedRecognizer.NoMatch), new StaticLyrics(), options: o), src);
+    }
+
+    [Fact]
+    public async Task WorkingAndSilentIsNotBlocked()
+    {
+        var (e, _) = Engine(CaptureStatus.Working);
+        e.Start();                                       // no audio at all = the PC is silent
+        Assert.True(await Stays(0.8, () => !e.Snapshot.AudioLooksBlocked));
+        Assert.Equal(CaptureStatus.Working, e.CaptureStatus);
+        e.Stop();
+    }
+
+    [Fact]
+    public async Task FailedAndSilentIsBlocked()
+    {
+        var (e, _) = Engine(CaptureStatus.Failed);
+        e.Start();
+        Assert.True(await WaitUntil(2, () => e.Snapshot.AudioLooksBlocked));
+        e.Stop();
+    }
+
+    [Fact]
+    public async Task UnknownAfterRealSoundIsNotBlocked()
+    {
+        var (e, src) = Engine(CaptureStatus.Unknown);
+        e.Start();
+        src.Push(Melody(1));                             // something was heard…
+        await Task.Delay(100);
+        src.Push(new short[16_000]);                     // …then the music stopped
+        Assert.True(await Stays(0.8, () => !e.Snapshot.AudioLooksBlocked));
+        e.Stop();
+    }
+
+    [Fact]
+    public async Task UnknownAndNeverHeardIsBlocked()
+    {
+        var (e, _) = Engine(CaptureStatus.Unknown);
+        e.Start();
+        Assert.True(await WaitUntil(2, () => e.Snapshot.AudioLooksBlocked));
+        e.Stop();
+    }
+}
