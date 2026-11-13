@@ -89,7 +89,7 @@ struct LyricsWindowView: View {
                 lyricsBody
             } else {
                 placeholder(np.isIdentifying ? "Identifying song…" : "Nothing playing",
-                            "Play music on your Mac. sika recognises it with Shazam.")
+                            "Play music on your Mac. Sika recognises it with Shazam.")
             }
         }
         .frame(minWidth: 420, minHeight: 420)
@@ -116,7 +116,7 @@ struct LyricsWindowView: View {
                     }
                     Text(t.artist + (t.album.map { " · \($0)" } ?? "")).foregroundStyle(.secondary).lineLimit(1)
                 } else {
-                    Text("sika").font(.title2.bold())
+                    Text("Sika").font(.title2.bold())
                 }
             }
             Spacer()

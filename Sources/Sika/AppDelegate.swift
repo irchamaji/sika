@@ -42,7 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: "sika")
+        statusItem.button?.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: "Sika")
         statusItem.button?.imagePosition = .imageLeading
 
         panel = LyricsPanelController(settings: settings, actions: PanelActions(
@@ -139,7 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ]))
         menu.addItem(item("Settings…", #selector(openSettings), ","))
         menu.addItem(.separator())
-        menu.addItem(item("Quit sika", #selector(quit), "q"))
+        menu.addItem(item("Quit Sika", #selector(quit), "q"))
         statusItem.menu = menu
         syncToggles()
         render(NowPlaying())
@@ -198,7 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func startEngine() {
         guard #available(macOS 14.2, *) else {
-            songItem.title = "sika needs macOS 14.2 or later"
+            songItem.title = "Sika needs macOS 14.2 or later"
             return
         }
         // Debug: `--pid <PID>` taps only that process (muted), for automated tests.
@@ -243,7 +243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // Only say something here when it isn't the normal "playing with synced lyrics" case.
         switch (np.status, np.audioLooksBlocked) {
-        case (_, true): statusInfoItem.title = "⚠️ sika can't hear your Mac"
+        case (_, true): statusInfoItem.title = "⚠️ Sika can’t hear your Mac"
         case (.paused, _): statusInfoItem.title = "Paused (silence)"
         case (.searching, _): statusInfoItem.title = np.isIdentifying ? "Identifying…" : "Waiting for music"
         case (.uncertain, _): statusInfoItem.title = "Not sure this song is still playing…"
@@ -290,7 +290,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let s = engine?.snapshot ?? NowPlaying()
         let info = Bundle.main.infoDictionary
         var out = """
-        sika \(info?["CFBundleShortVersionString"] as? String ?? "dev") (\(info?["CFBundleVersion"] as? String ?? "-"))
+        Sika \(info?["CFBundleShortVersionString"] as? String ?? "dev") (\(info?["CFBundleVersion"] as? String ?? "-"))
         macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
         status: \(s.status.rawValue)\(s.isIdentifying ? " (identifying)" : "")\(s.audioLooksBlocked ? " — CAN'T HEAR THE MAC" : "")
         System Audio Recording permission: \(engine?.audioPermission.rawValue ?? "-")
@@ -337,7 +337,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             animationTimer?.invalidate()
             animationTimer = nil
-            statusItem.button?.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: "sika")
+            statusItem.button?.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: "Sika")
         }
     }
 
@@ -346,7 +346,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func advanceAnimation() {
         let v = Self.waveFrames[animationFrame % Self.waveFrames.count]
         animationFrame += 1
-        let image = NSImage(systemSymbolName: "waveform", variableValue: v, accessibilityDescription: "sika: identifying")
+        let image = NSImage(systemSymbolName: "waveform", variableValue: v, accessibilityDescription: "Sika: identifying")
         image?.isTemplate = true
         statusItem.button?.image = image
     }

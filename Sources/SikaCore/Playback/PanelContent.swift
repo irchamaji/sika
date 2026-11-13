@@ -49,8 +49,8 @@ public struct PanelContent: Sendable, Equatable {
     public static func make(for np: NowPlaying, options: Options = Options(),
                             songShownAt: Date? = nil, now: Date = Date()) -> PanelContent? {
         if np.audioLooksBlocked {
-            return PanelContent(style: .status, primary: "sika can't hear your Mac",
-                                secondary: "Allow System Audio Recording for sika", needsPermission: true)
+            return PanelContent(style: .status, primary: "Sika can’t hear your Mac",
+                                secondary: "Allow System Audio Recording for Sika", needsPermission: true)
         }
         switch np.status {
         case .idle:

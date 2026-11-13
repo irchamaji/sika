@@ -15,23 +15,28 @@ APP=build/Sika.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp "$BIN/Sika" "$APP/Contents/MacOS/Sika"
-VERSION=$(git describe --tags --always 2>/dev/null || echo 0.1)
+# Version and build number come from version.env (README → Versioning).
+source version.env
+if ! [[ "$MARKETING_VERSION" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' && "$CURRENT_PROJECT_VERSION" =~ '^[0-9]+$' ]]; then
+  echo "version.env must hold MARKETING_VERSION=X.Y.Z and CURRENT_PROJECT_VERSION=<number>." >&2
+  exit 1
+fi
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key><string>dev.sika.app</string>
-  <key>CFBundleName</key><string>sika</string>
-  <key>CFBundleDisplayName</key><string>sika</string>
+  <key>CFBundleName</key><string>Sika</string>
+  <key>CFBundleDisplayName</key><string>Sika</string>
   <key>CFBundleExecutable</key><string>Sika</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1</string>
-  <key>CFBundleVersion</key><string>${VERSION}</string>
+  <key>CFBundleShortVersionString</key><string>${MARKETING_VERSION}</string>
+  <key>CFBundleVersion</key><string>${CURRENT_PROJECT_VERSION}</string>
   <key>LSMinimumSystemVersion</key><string>14.2</string>
   <key>LSUIElement</key><true/>
   <key>NSAudioCaptureUsageDescription</key>
-  <string>sika listens to what your Mac is playing to recognise the song and show synced lyrics.</string>
+  <string>Sika listens to what your Mac is playing to recognise the song and show synced lyrics.</string>
 </dict>
 </plist>
 PLIST
@@ -42,9 +47,9 @@ KC_ARGS=()
 if security find-certificate -c "$IDENTITY" ${SIKA_KEYCHAIN:-} >/dev/null 2>&1; then
   # No hardened runtime: not needed for local builds, and it would require extra entitlements.
   codesign --force --sign "$IDENTITY" "${KC_ARGS[@]}" "$APP"
-  echo "✓ built $APP (signed: $IDENTITY)"
+  echo "✓ built $APP, Sika $MARKETING_VERSION ($CURRENT_PROJECT_VERSION) (signed: $IDENTITY)"
 else
   codesign --force --sign - "$APP"
-  echo "✓ built $APP (ad-hoc signed; run scripts/make-cert.sh so the audio permission survives rebuilds)"
+  echo "✓ built $APP, Sika $MARKETING_VERSION ($CURRENT_PROJECT_VERSION) (ad-hoc signed; run scripts/make-cert.sh so the audio permission survives rebuilds)"
 fi
 codesign -d -r- "$APP" 2>&1 | sed -n 's/^designated => /  designated requirement: /p'

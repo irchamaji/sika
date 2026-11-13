@@ -26,7 +26,7 @@ final class SettingsWindowController {
             let view = SettingsView(settings: settings, paths: paths, selection: selection,
                                     diagnostics: { [weak self] in self?.diagnostics() ?? "" })
             let w = NSWindow(contentViewController: NSHostingController(rootView: view))
-            w.title = "sika Settings"
+            w.title = "Sika Settings"
             w.styleMask = [.titled, .closable]
             w.isReleasedWhenClosed = false
             w.center()
@@ -79,7 +79,7 @@ private struct GeneralTab: View {
                 Toggle("Show pronunciation instead of Japanese / Korean / Chinese script", isOn: $settings.showPronunciation)
             }
             Section("Startup") {
-                Toggle("Open sika at login", isOn: Binding(
+                Toggle("Open Sika at login", isOn: Binding(
                     get: { loginStatus == .enabled || loginStatus == .requiresApproval },
                     set: { setLogin($0) }))
                 if loginStatus == .requiresApproval {
@@ -215,7 +215,7 @@ private struct AboutTab: View {
 
     var body: some View {
         Form {
-            Section("sika") {
+            Section("Sika") {
                 LabeledContent("Recognition", value: "Shazam (system audio, no microphone)")
                 LabeledContent("Lyrics", value: "LRCLIB + your own .lrc files")
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")
@@ -227,7 +227,7 @@ private struct AboutTab: View {
             }
             Section("Permission") {
                 Button("Open Screen & System Audio Recording Settings") { PrivacySettings.open() }
-                Text("sika needs “System Audio Recording” to hear what your Mac plays.")
+                Text("Sika needs “System Audio Recording” to hear what your Mac plays.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Troubleshooting") {

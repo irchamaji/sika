@@ -28,7 +28,7 @@ public enum AudioCapturePermission: String, Sendable {
         }
     }
 
-    /// Whether to tell the user "sika can't hear your Mac".
+    /// Whether to tell the user "Sika can’t hear your Mac".
     /// - silentFor: how long capture has been pure digital silence.
     /// - heardSound: capture has delivered real (non-zero) audio at some point since launch.
     public static func looksBlocked(_ p: AudioCapturePermission, silentFor: TimeInterval, heardSound: Bool,
