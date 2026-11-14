@@ -17,6 +17,7 @@ From the first day of real listening (2026-11-13, many hours of real songs).
 
 - **Muted volume:** mute the Mac, play music, open the menu → Troubleshooting → Audio level. A number (not "no signal") means Sika keeps working while muted.
 - **Open at login:** Settings → General → "Open Sika at login" (left off on purpose).
+- **Listen to the microphone:** menu → Listen To → Microphone, allow Microphone when macOS asks, play a song from a phone or TV nearby. It should be identified like system audio. Also try: deny the permission (→ "Sika can’t hear the microphone"), plug in or unplug a headset mid-song, and in a quiet room check the menu's Audio level (below −50 dB means Sika pauses when the music stops). Then Listen To → "Mac Audio, Then Microphone": play on the Mac, pause it, play from the phone (after ~3 s the menu says "(microphone)" and the phone's song is found), then play on the Mac again (back at once).
 
 ## 3. Features
 

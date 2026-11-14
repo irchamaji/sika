@@ -19,10 +19,10 @@ public partial class SettingsWindow : Window
     private readonly AppSettings _settings;
     private readonly AppPaths _paths;
     private readonly Func<string> _diagnostics;
-    private readonly Func<WasapiLoopbackSource.OutputInfo?> _output;
+    private readonly Func<WasapiCaptureSource.OutputInfo?> _output;
     private readonly LyricsPanelView _preview;
 
-    public SettingsWindow(AppSettings settings, AppPaths paths, Func<string> diagnostics, Func<WasapiLoopbackSource.OutputInfo?> output)
+    public SettingsWindow(AppSettings settings, AppPaths paths, Func<string> diagnostics, Func<WasapiCaptureSource.OutputInfo?> output)
     {
         InitializeComponent();
         _settings = settings;
@@ -32,6 +32,12 @@ public partial class SettingsWindow : Window
         DataContext = settings;
         IntervalBox.ItemsSource = new[] { (5.0, "5 seconds"), (10.0, "10 seconds"), (20.0, "20 seconds"), (30.0, "30 seconds") }
             .Select(x => new { Seconds = x.Item1, Label = x.Item2 }).ToList();
+        ListenBox.ItemsSource = new[]
+            {
+                (ListenMode.SystemAudio, "What the PC plays"), (ListenMode.Microphone, "The microphone"),
+                (ListenMode.Both, "The PC, else the microphone"),
+            }
+            .Select(x => new { Mode = x.Item1, Label = x.Item2 }).ToList();
         LoginBox.IsChecked = LoginItem.IsEnabled;
         VersionText.Text = AppController.Version;
 
@@ -58,6 +64,20 @@ public partial class SettingsWindow : Window
 
     private void UpdateEnabledRows()
     {
+        var mode = _settings.ListenMode;
+        MicrophoneCaption.Text = mode switch
+        {
+            ListenMode.Microphone => "Sika recognises music playing around you through the microphone. It doesn’t hear what the PC plays through headphones.",
+            ListenMode.Both => "While the PC plays something, Sika listens to that. When the PC has been quiet for 3 seconds, it listens to the microphone instead. The microphone stays on the whole time.",
+            _ => "Sika recognises what your PC plays. Choose the microphone to recognise music playing around you: in a café, the office, on TV.",
+        };
+        MediaControlsBox.IsEnabled = mode != ListenMode.Microphone;   // the PC's media controls say nothing about music in the room
+        RecognitionText.Text = mode switch
+        {
+            ListenMode.Microphone => "Shazam (microphone)",
+            ListenMode.Both => "Shazam (what the PC plays, else the microphone)",
+            _ => "Shazam (what the PC plays)",
+        };
         var hasBackground = _settings.PanelBackground != PanelBackground.None;
         BackgroundColorRow.IsEnabled = hasBackground;
         OpacityRow.IsEnabled = hasBackground;
@@ -74,7 +94,7 @@ public partial class SettingsWindow : Window
     {
         if (tab is { } t) Tabs.SelectedItem = t switch { Tab.Panel => PanelTab, Tab.About => AboutTab, _ => GeneralTab };
         var o = _output();
-        OutputText.Text = o is null ? "No output device is being captured." : $"Listening to: {o.Device} ({o.Format}){(o.Muted ? " — muted" : "")}";
+        OutputText.Text = o is null ? "No audio device is being captured." : $"Listening to: {o.Device} ({o.Format}){(o.Muted ? " — muted" : "")}";
         LoginBox.IsChecked = LoginItem.IsEnabled;
         Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
@@ -96,6 +116,7 @@ public partial class SettingsWindow : Window
     private void OpenDataFolder_Click(object sender, RoutedEventArgs e) => AppController.OpenFolder(_paths.Root);
     private void OpenLog_Click(object sender, RoutedEventArgs e) => AppController.OpenPath(Log.FilePath);
     private void OpenSound_Click(object sender, RoutedEventArgs e) => AppController.OpenSoundSettings();
+    private void OpenMicrophone_Click(object sender, RoutedEventArgs e) => AppController.OpenMicrophoneSettings();
 
     private void CopyDiagnostics_Click(object sender, RoutedEventArgs e)
     {

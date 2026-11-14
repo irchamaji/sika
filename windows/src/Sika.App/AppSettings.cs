@@ -12,6 +12,9 @@ public enum PanelBackground { Blur, Solid, None }
 public enum PanelAlignment { Leading, Center, Trailing }
 [JsonConverter(typeof(JsonStringEnumConverter<PanelFontDesign>))]
 public enum PanelFontDesign { Rounded, Standard, Serif, Monospaced }
+/// <summary>What Sika listens to: what the PC plays (default), the microphone, or the PC while it plays, else the microphone.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ListenMode>))]
+public enum ListenMode { SystemAudio, Microphone, Both }
 
 /// <summary>All user preferences (the Mac's AppSettings), saved as JSON in %APPDATA%\Sika\settings.json.
 /// Observed by the panel and the Settings window; every change is saved and applied live.</summary>
@@ -31,6 +34,9 @@ public sealed class AppSettings : INotifyPropertyChanged
     /// <summary>Use what Windows' media controls say is playing as a hint (faster song changes, quiet passages).</summary>
     private bool _useMediaControls = true;
     public bool UseMediaControls { get => _useMediaControls; set => Set(ref _useMediaControls, value); }
+    /// <summary>What Sika listens to. The microphone is off by default.</summary>
+    private ListenMode _listenMode = ListenMode.SystemAudio;
+    public ListenMode ListenMode { get => _listenMode; set => Set(ref _listenMode, value); }
 
     // Floating panel
     private bool _panelVisible = true;

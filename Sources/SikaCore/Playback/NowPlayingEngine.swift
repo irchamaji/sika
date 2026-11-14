@@ -25,6 +25,8 @@ public struct NowPlaying: Sendable, Equatable {
     public var levelDB: Double = -120
     /// Capture has delivered only digital silence for a while: usually missing permission.
     public var audioLooksBlocked = false
+    /// Where the audio comes from right now (decides the "can't hear" wording and which permission to ask for).
+    public var input: AudioInput = .systemAudio
     /// sika is actively working out *which* song this is: nothing identified yet, a possible new
     /// song is being confirmed, or the user asked to re-identify. Routine background re-checks
     /// of a known song don't count. Drives the menu-bar animation.
@@ -43,7 +45,7 @@ public struct NowPlaying: Sendable, Equatable {
     func sameDisplay(as o: NowPlaying) -> Bool {
         status == o.status && track == o.track && lyrics == o.lyrics && lineIndex == o.lineIndex
             && lyricsOffset == o.lyricsOffset && isInstrumental == o.isInstrumental
-            && audioLooksBlocked == o.audioLooksBlocked && isIdentifying == o.isIdentifying
+            && audioLooksBlocked == o.audioLooksBlocked && isIdentifying == o.isIdentifying && input == o.input
     }
 }
 
@@ -67,8 +69,9 @@ public final class NowPlayingEngine: @unchecked Sendable {
         public var uncertainAfterMisses = 3            // ≈30 s of no matches → .uncertain
         public var dropAfterMisses = 6                 // ≈60 s of no matches (no duration known) → forget song
         public var tickInterval: TimeInterval = 0.1
-        /// How the "can't hear your Mac" hint learns the permission status (injectable for tests).
-        public var permissionCheck: @Sendable () -> AudioCapturePermission = { AudioCapturePermission.check() }
+        /// How the "can't hear" hint learns the permission status (injectable for tests).
+        /// nil = ask macOS for the permission the source's input needs.
+        public var permissionCheck: (@Sendable () -> AudioCapturePermission)?
         public var blockedAfterDenied: TimeInterval = 3
         public var blockedAfterUnknown: TimeInterval = 60
         public init() {}
@@ -117,7 +120,7 @@ public final class NowPlayingEngine: @unchecked Sendable {
         didSet { lock.withLock { _permission = permission } }
     }
     private var _permission: AudioCapturePermission = .unknown
-    /// Last known System Audio Recording status (for diagnostics).
+    /// Last known status of the permission the input needs (for diagnostics).
     public var audioPermission: AudioCapturePermission { lock.withLock { _permission } }
     private var nextPermissionCheck = Date.distantPast
     private var heardSound = false
@@ -164,15 +167,19 @@ public final class NowPlayingEngine: @unchecked Sendable {
         }
     }
 
+    /// Which kind of input the engine listens to.
+    public var input: AudioInput { source.input }
+
     public func start() throws {
         var converter: To16kMono?
         try source.start { [ring] buffer in
-            if converter == nil { converter = To16kMono(from: buffer.format) }
+            // A new converter when the format changes (e.g. the microphone was switched).
+            if converter?.inFormat != buffer.format { converter = To16kMono(from: buffer.format) }
             ring.append(converter!.convert(buffer))
         }
         startedAt = Date()
         Log.info("engine: listening to \(source.label); re-match every \(Int(options.scheduler.trackingInterval))s")
-        update { $0.status = .searching }
+        update { $0.status = .searching; $0.input = source.input }
         loopTask = Task.detached(priority: .userInitiated) { [weak self] in
             while let self, !Task.isCancelled {
                 await self.tick()
@@ -186,7 +193,7 @@ public final class NowPlayingEngine: @unchecked Sendable {
         loopTask?.cancel()
         loopTask = nil
         if stopAudio { source.stop() }
-        update { $0 = NowPlaying() }
+        update { $0 = NowPlaying(); $0.input = source.input }
     }
 
     // MARK: - User actions (any thread)
@@ -278,12 +285,18 @@ public final class NowPlayingEngine: @unchecked Sendable {
         } else if digitalSilenceSince == nil {
             digitalSilenceSince = now
         }
+        // The input in use can change while running (system audio ⇄ microphone fallback).
+        let inputNow = source.input
+        if inputNow != state.input {
+            update { $0.input = inputNow }
+            nextPermissionCheck = now                       // the permission that matters changed with it
+        }
         if now >= nextPermissionCheck {
             nextPermissionCheck = now.addingTimeInterval(5)
-            let p = options.permissionCheck()
+            let p = options.permissionCheck?() ?? AudioCapturePermission.check(for: source.input)
             if p != permission {
                 permission = p
-                Log.info("engine: System Audio Recording permission: \(p.rawValue)")
+                Log.info("engine: \(source.input.permissionName) permission: \(p.rawValue)")
             }
         }
         let blocked = AudioCapturePermission.looksBlocked(
@@ -293,8 +306,11 @@ public final class NowPlayingEngine: @unchecked Sendable {
             update { $0.audioLooksBlocked = blocked }
             if blocked && !warnedBlocked {
                 warnedBlocked = true
-                Log.info("engine: can't hear the Mac (permission \(permission.rawValue)). Grant System Audio Recording " +
-                         "(System Settings → Privacy & Security → Screen & System Audio Recording).")
+                Log.info(source.input == .microphone
+                    ? "engine: can't hear the microphone (permission \(permission.rawValue)). Allow Sika in "
+                        + "System Settings → Privacy & Security → Microphone."
+                    : "engine: can't hear the Mac (permission \(permission.rawValue)). Grant System Audio Recording " +
+                        "(System Settings → Privacy & Security → Screen & System Audio Recording).")
             }
         }
 

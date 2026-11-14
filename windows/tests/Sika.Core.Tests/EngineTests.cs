@@ -364,3 +364,116 @@ public class CaptureHealthTests
         e.Stop();
     }
 }
+
+/// <summary>"Listen to Microphone" (mirrors the Mac's MicrophoneInputTests).</summary>
+[Collection("Engine")]
+public class MicrophoneInputTests
+{
+    [Fact]
+    public void BlockedWordingFollowsTheInput()
+    {
+        var s = new NowPlaying { Status = PlaybackStatus.Searching, AudioLooksBlocked = true };
+        Assert.Equal(PanelContent.CantHearTitle, PanelContent.Make(s)?.Primary);
+        var c = PanelContent.Make(s with { Input = AudioInput.Microphone });
+        Assert.Equal("Sika can’t hear the microphone", c?.Primary);
+        Assert.Equal("Open microphone settings", c?.Secondary);
+        Assert.True(c?.NeedsAction);
+    }
+
+    private static (NowPlayingEngine, FakeSource) Engine(CaptureStatus s)
+    {
+        var o = new NowPlayingEngine.Options { TickInterval = 0.02, CaptureCheck = () => s, BlockedAfterFailed = 0.2 };
+        var src = new FakeSource { Input = AudioInput.Microphone };
+        return (new NowPlayingEngine(src, new ScriptedRecognizer(ScriptedRecognizer.NoMatch), new StaticLyrics(), options: o), src);
+    }
+
+    [Fact]
+    public void SnapshotSaysMicrophone()
+    {
+        var (e, _) = Engine(CaptureStatus.Working);
+        Assert.Equal(AudioInput.Microphone, e.Input);
+        e.Start();
+        Assert.Equal(AudioInput.Microphone, e.Snapshot.Input);
+        e.Stop();
+        Assert.Equal(AudioInput.Microphone, e.Snapshot.Input);     // still known after stopping
+    }
+
+    [Fact]
+    public async Task BlockedMicrophoneIsBlocked()
+    {
+        var (e, _) = Engine(CaptureStatus.Failed);           // e.g. Windows' microphone privacy switch is off
+        e.Start();
+        Assert.True(await WaitUntil(2, () => e.Snapshot.AudioLooksBlocked));
+        Assert.Equal("Sika can’t hear the microphone", PanelContent.Make(e.Snapshot)?.Primary);
+        e.Stop();
+    }
+}
+
+/// <summary>"The PC, else the microphone" (mirrors the Mac's FallbackSourceTests).</summary>
+[Collection("Engine")]
+public class FallbackSourceTests
+{
+    private static readonly DateTime T0 = new(2026, 11, 14, 12, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void ArbiterPrefersThePcWhileItIsAudible()
+    {
+        var a = new InputArbiter();
+        Assert.Equal(AudioInput.Microphone, a.Active(T0));               // nothing heard from the PC yet
+        a.SystemAudio(-70, T0);
+        Assert.Equal(AudioInput.Microphone, a.Active(T0));               // a quiet PC doesn't count
+        a.SystemAudio(-20, T0);
+        Assert.Equal(AudioInput.SystemAudio, a.Active(T0));              // switches back at once
+        Assert.Equal(AudioInput.SystemAudio, a.Active(T0.AddSeconds(2.9)));
+        Assert.Equal(AudioInput.Microphone, a.Active(T0.AddSeconds(3)));
+    }
+
+    [Fact]
+    public void PassesOnOneSourceAtATime()
+    {
+        var now = T0;
+        var pc = new FakeSource();
+        var mic = new FakeSource { Input = AudioInput.Microphone, Status = CaptureStatus.Failed };
+        var src = new FallbackAudioSource(pc, mic, now: () => now);
+        var output = new List<double>();                                // level of each delivered chunk
+        src.Start(s => output.Add(AudioRing.LevelDb(s)));
+        var loud = Melody(0.2);
+
+        pc.Push(loud);                                                  // the PC plays → passed on
+        mic.Push(loud);                                                 // the room → ignored meanwhile
+        Assert.Single(output);
+        Assert.True(output[0] > -50);
+        Assert.Equal(AudioInput.SystemAudio, src.Input);
+        Assert.Equal(CaptureStatus.Working, src.Status);                // health of the input in use
+
+        now = T0.AddSeconds(4);                                         // the PC has been quiet for 4 s
+        pc.Push(new short[3_200]);
+        Assert.Equal(AudioInput.Microphone, src.Input);
+        Assert.Equal(CaptureStatus.Failed, src.Status);
+        Assert.Equal(2, output.Count);
+        Assert.True(output[1] <= -119);                                 // mic silent so far → digital silence
+        mic.Push(loud);
+        Assert.Equal(3, output.Count);
+        Assert.True(output[2] > -50);                                   // the room is passed on now
+        pc.Push(new short[3_200]);
+        Assert.Equal(3, output.Count);                                  // the mic delivers, so no filler
+
+        pc.Push(loud);                                                  // the PC plays again → back at once
+        Assert.Equal(AudioInput.SystemAudio, src.Input);
+        Assert.Equal(4, output.Count);
+        src.Stop();
+    }
+
+    [Fact]
+    public async Task EngineFollowsTheInputInUse()
+    {
+        var o = new NowPlayingEngine.Options { TickInterval = 0.02, CaptureCheck = () => CaptureStatus.Working };
+        var src = new FakeSource();
+        var e = new NowPlayingEngine(src, new ScriptedRecognizer(ScriptedRecognizer.NoMatch), new StaticLyrics(), options: o);
+        e.Start();
+        Assert.Equal(AudioInput.SystemAudio, e.Snapshot.Input);
+        src.Input = AudioInput.Microphone;
+        Assert.True(await WaitUntil(2, () => e.Snapshot.Input == AudioInput.Microphone));
+        e.Stop();
+    }
+}

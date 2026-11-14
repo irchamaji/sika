@@ -89,6 +89,7 @@ import Testing
 
 final class FakeSource: AudioSource {
     var label: String { "fake" }
+    var input: AudioInput = .systemAudio
     private var handler: ((AVAudioPCMBuffer) -> Void)?
     func start(handler: @escaping (AVAudioPCMBuffer) -> Void) throws { self.handler = handler }
     func stop() {}
@@ -100,6 +101,9 @@ final class FakeSource: AudioSource {
         samples.withUnsafeBufferPointer { buf.int16ChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
         handler?(buf)
     }
+
+    /// Delivers a buffer in another format (a microphone at 48 kHz stereo float, say).
+    func push(_ buffer: AVAudioPCMBuffer) { handler?(buffer) }
 }
 
 struct FakeRecognizer: Recognizer {

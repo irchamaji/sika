@@ -30,7 +30,7 @@ Build `build/Sika.app` (menu-bar app):
 scripts/build-app.sh
 ```
 
-Launch it with its log in your terminal. Allow "System Audio Recording" when asked.
+Launch it with its log in your terminal. Allow "System Audio Recording" when asked (and "Microphone", if Sika listens to the microphone).
 
 ```bash
 scripts/run.sh
@@ -73,7 +73,7 @@ The log is also written to `~/Library/Logs/sika/sika.log` (menu → Open Log).
 
 | Path | What |
 |---|---|
-| `Sources/SikaCore/Audio` | `AudioSource`, `SystemAudioTap` (Core Audio process tap), `To16kMono`, `AudioRing` (buffer + silence gate) |
+| `Sources/SikaCore/Audio` | `AudioSource` + `AudioInput`, `SystemAudioTap` (Core Audio process tap), `MicrophoneSource` (AVAudioEngine), `FallbackAudioSource` + `InputArbiter` (the Mac while it plays, else the microphone), `To16kMono`, `AudioRing` (buffer + silence gate) |
 | `Sources/SikaCore/Recognition` | `Recognizer` protocol, `ShazamSignature` (fingerprint), `ShazamRecognizer` (free endpoint) |
 | `Sources/SikaCore/Playback` | `PlaybackClock`, `NowPlayingEngine` (scheduling, pause/resume, resync, lyrics, current line) |
 | `Sources/SikaCore/Lyrics` | `Lyrics` model, `LRCParser`, `LyricsProvider` protocol, `LRCLIBProvider` |
@@ -83,7 +83,7 @@ The log is also written to `~/Library/Logs/sika/sika.log` (menu → Open Log).
 | `Sources/SikaCore/Playback/PanelContent.swift` | What the floating panel shows (lines with stable ids for the scroll animation) |
 | `Sources/Sika` | The app: menu bar, floating lyrics panel (`LyricsPanel`), settings window, global hotkeys, `--render-preview` |
 | `Sources/sika-cli` | Debug CLI |
-| `Tests/SikaCoreTests` | 94 tests: panel content, romanizer, signature, Shazam parsing, LRC, ranking, clock, ring buffer, scheduler, switching, stores, lyrics chain, engine behaviour |
+| `Tests/SikaCoreTests` | 102 tests: panel content, romanizer, signature, Shazam parsing, LRC, ranking, clock, ring buffer, scheduler, switching, stores, lyrics chain, engine behaviour |
 
 ## Research docs
 

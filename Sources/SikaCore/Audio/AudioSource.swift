@@ -1,11 +1,28 @@
 import AVFoundation
 
+/// Where Sika's audio comes from.
+public enum AudioInput: String, Sendable {
+    /// What the Mac itself plays (Core Audio process tap).
+    case systemAudio
+    /// What the microphone hears: music in the room, a café, a TV.
+    case microphone
+
+    /// The macOS privacy permission this input needs, as named in System Settings.
+    public var permissionName: String { self == .systemAudio ? "System Audio Recording" : "Microphone" }
+}
+
 /// Something that delivers PCM buffers (the system-audio tap, the mic, or a test file).
 public protocol AudioSource: AnyObject {
     var label: String { get }
+    /// Which kind of input this is (decides the permission and the "can't hear" wording).
+    var input: AudioInput { get }
     /// Starts capture. `handler` is called on a background queue.
     func start(handler: @escaping (AVAudioPCMBuffer) -> Void) throws
     func stop()
+}
+
+public extension AudioSource {
+    var input: AudioInput { .systemAudio }
 }
 
 /// Converts arbitrary PCM to the 16 kHz mono Int16 that the Shazam signature needs.

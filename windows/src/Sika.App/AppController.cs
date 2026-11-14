@@ -44,6 +44,9 @@ public sealed class AppController : IDisposable
     private readonly MenuItem _sourceItem = Info("");
     private MenuItem _earlierItem = null!, _laterItem = null!, _resetOffsetItem = null!, _instrumentalItem = null!, _reloadItem = null!;
     private MenuItem _panelToggle = null!, _pronunciationToggle = null!;
+    private readonly Dictionary<ListenMode, MenuItem> _listenItems = [];
+    /// <summary>The mode the running (or last attempted) engine was started with.</summary>
+    private ListenMode? _engineMode;
     private readonly MenuItem _historyMenu = new() { Header = "Recent Songs" };
     private readonly DispatcherTimer _menuTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
@@ -72,7 +75,7 @@ public sealed class AppController : IDisposable
             Earlier = () => _engine?.AdjustOffset(0.25),
             Later = () => _engine?.AdjustOffset(-0.25),
             Hide = () => _settings.PanelVisible = false,
-            OpenSoundSettings = OpenSoundSettings,
+            OpenSoundSettings = OpenFixSettings,
             OpenSettings = () => ShowSettings(SettingsWindow.Tab.Panel),
             OpenLyricsWindow = ShowLyricsWindow,
         };
@@ -132,7 +135,7 @@ public sealed class AppController : IDisposable
     {
         // Now playing
         foreach (var i in new[] { _songItem, _lineItem, _pronunciationLineItem, _statusInfoItem }) _menu.Items.Add(i);
-        _soundSettingsItem = Item("Open Sound Settings…", OpenSoundSettings);
+        _soundSettingsItem = Item("Open Sound Settings…", OpenFixSettings);
         _menu.Items.Add(_soundSettingsItem);
         _menu.Items.Add(new Separator());
 
@@ -162,6 +165,23 @@ public sealed class AppController : IDisposable
         _menu.Items.Add(_pronunciationToggle);
         _menu.Items.Add(new Separator());
 
+        // Listen to…
+        var listen = new MenuItem { Header = "Listen To" };
+        foreach (var (mode, title) in new[]
+                 {
+                     (ListenMode.SystemAudio, "PC Audio"), (ListenMode.Microphone, "Microphone"), (ListenMode.Both, "PC Audio, Then Microphone"),
+                 })
+        {
+            var m = mode;
+            var i = Item(title, () => _settings.ListenMode = m, checkable: true);
+            _listenItems[mode] = i;
+            listen.Items.Add(i);
+        }
+        _listenItems[ListenMode.Microphone].ToolTip = "Recognise music playing around you (café, office, TV)";
+        _listenItems[ListenMode.Both].ToolTip = "What the PC plays while it plays; the microphone when the PC is quiet";
+        _menu.Items.Add(listen);
+        _menu.Items.Add(new Separator());
+
         // App
         _menu.Items.Add(_historyMenu);
         var troubleshooting = new MenuItem { Header = "Troubleshooting" };
@@ -186,6 +206,7 @@ public sealed class AppController : IDisposable
     {
         _panelToggle.IsChecked = _settings.PanelVisible;
         _pronunciationToggle.IsChecked = _settings.ShowPronunciation && _settings.PanelShowPronunciation;
+        foreach (var (mode, i) in _listenItems) i.IsChecked = _settings.ListenMode == mode;
     }
 
     /// <summary>Live bits (level, position, output device) while the menu is open.</summary>
@@ -194,8 +215,9 @@ public sealed class AppController : IDisposable
         if (_engine is not { } engine) return;
         var s = engine.Snapshot;
         SetText(_levelItem, $"Audio level: {s.LevelDb:0} dB{(s.LevelDb <= -119 ? " (no signal)" : "")}");
-        var output = (_source as WasapiLoopbackSource)?.Output();
-        SetText(_outputItem, output is null ? "Output: —" : $"Output: {output.Device}{(output.Muted ? " (muted)" : "")}");
+        var output = CaptureInUse()?.Output();
+        var what = _source?.Input == AudioInput.Microphone ? "Microphone" : "Output";
+        SetText(_outputItem, output is null ? $"{what}: —" : $"{what}: {output.Device}{(output.Muted ? " (muted)" : "")}");
         if (s.Track is { } t && s.Status != PlaybackStatus.Idle)
             SetText(_songItem, $"{t.Title} — {t.Artist}  ·  {Sika.Core.Lyrics.LyricsTiming.Clock(s.Position)}");
     }
@@ -225,9 +247,22 @@ public sealed class AppController : IDisposable
             }
             else
             {
-                _source = new WasapiLoopbackSource();
-                _media = new WinMediaSessions();
-                options.MediaHint = () => _settings.UseMediaControls ? _media.Current : null;
+                var mode = _settings.ListenMode;
+                _engineMode = mode;
+                IAudioSource source = mode switch
+                {
+                    ListenMode.Microphone => new WasapiMicrophoneSource(),
+                    ListenMode.Both => new FallbackAudioSource(new WasapiLoopbackSource(), new WasapiMicrophoneSource()),
+                    _ => new WasapiLoopbackSource(),
+                };
+                _source = source;
+                if (mode != ListenMode.Microphone)
+                {
+                    // The PC's media controls say nothing about music in the room: no hint while on the microphone.
+                    _media ??= new WinMediaSessions();
+                    var media = _media;
+                    options.MediaHint = () => _settings.UseMediaControls && source.Input == AudioInput.SystemAudio ? media.Current : null;
+                }
                 _engine = NowPlayingEngine.Standard(_paths, _source, options);
             }
             _engine.Changed += Render;
@@ -240,8 +275,27 @@ public sealed class AppController : IDisposable
         }
     }
 
+    /// <summary>Switch between system audio and the microphone: a new engine on the new source.</summary>
+    private void RestartEngine()
+    {
+        if (_engine is { } old)
+        {
+            old.Changed -= Render;
+            old.Stop(stopAudio: true);
+        }
+        (_source as IDisposable)?.Dispose();
+        _engine = null;
+        _source = null;
+        Log.Info($"app: listen to {_settings.ListenMode} now");
+        StartEngine();
+        Render(_engine?.Snapshot ?? new NowPlaying());
+    }
+
     private void SettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(AppSettings.ListenMode) && _engineMode is not null && !_options.Demo
+            && _engineMode != _settings.ListenMode)
+            RestartEngine();
         _engine?.SetTrackingInterval(_settings.RecognitionInterval);
         _panel.ApplySettings();
         SyncToggles();
@@ -264,13 +318,15 @@ public sealed class AppController : IDisposable
         // Only say something here when it isn't the normal "playing with synced lyrics" case.
         SetText(_statusInfoItem, (np.Status, np.AudioLooksBlocked) switch
         {
-            (_, true) => "⚠️ Sika can’t hear your PC",
+            (_, true) => np.Input == AudioInput.Microphone ? "⚠️ Sika can’t hear the microphone" : "⚠️ Sika can’t hear your PC",
             (PlaybackStatus.Paused, _) => "Paused (silence)",
-            (PlaybackStatus.Searching, _) => np.IsIdentifying ? "Identifying…" : "Waiting for music",
+            (PlaybackStatus.Searching, _) => (np.IsIdentifying ? "Identifying…" : "Waiting for music")
+                + (_settings.ListenMode == ListenMode.Both ? (np.Input == AudioInput.Microphone ? " (microphone)" : " (PC audio)") : ""),
             (PlaybackStatus.Uncertain, _) => "Not sure this song is still playing…",
             (PlaybackStatus.Tracking, _) => np.IsInstrumental ? "" : np.Lyrics is { } ly ? (ly.IsSynced ? "" : "No synced lyrics for this song") : "No lyrics found",
             _ => "",
         });
+        SetText(_soundSettingsItem, np.Input == AudioInput.Microphone ? "Open Microphone Settings…" : "Open Sound Settings…");
         _soundSettingsItem.Visibility = np.AudioLooksBlocked ? Visibility.Visible : Visibility.Collapsed;
 
         var hasTrack = np.Track is not null;
@@ -352,19 +408,21 @@ public sealed class AppController : IDisposable
     public string DiagnosticsText()
     {
         var s = _engine?.Snapshot ?? new NowPlaying();
-        var output = (_source as WasapiLoopbackSource)?.Output();
+        var output = CaptureInUse()?.Output();
+        var mic = s.Input == AudioInput.Microphone;
         var lines = new List<string>
         {
             $"Sika {Version} (Windows)",
             $"{Environment.OSVersion.VersionString} ({System.Runtime.InteropServices.RuntimeInformation.OSArchitecture})",
-            $"status: {s.Status}{(s.IsIdentifying ? " (identifying)" : "")}{(s.AudioLooksBlocked ? " — CAN'T HEAR THE PC" : "")}",
-            $"audio capture: {_engine?.CaptureStatus.ToString() ?? "-"}; output: {(output is null ? "-" : $"{output.Device}, {output.Format}, muted={output.Muted}, volume={output.Volume:0.00}")}",
+            $"status: {s.Status}{(s.IsIdentifying ? " (identifying)" : "")}{(s.AudioLooksBlocked ? (mic ? " — CAN'T HEAR THE MICROPHONE" : " — CAN'T HEAR THE PC") : "")}",
+            $"listen to: {_settings.ListenMode}; in use now: {(mic ? "microphone" : "system audio")}{(mic && MicrophoneAccess.IsBlocked() ? " (blocked in Windows privacy settings)" : "")}",
+            $"audio capture: {_engine?.CaptureStatus.ToString() ?? "-"}; {(mic ? "microphone" : "output")}: {(output is null ? "-" : $"{output.Device}, {output.Format}, muted={output.Muted}, volume={output.Volume:0.00}")}",
             $"audio level: {s.LevelDb:0} dBFS",
             $"track: {(s.Track is { } t ? $"{t.Title} — {t.Artist} [{t.Id}] isrc={t.Isrc ?? "-"}" : "none")}",
             $"position: {s.Position:0.0} s, offset {s.LyricsOffset:+0.00;-0.00;+0.00} s",
             $"lyrics: {(s.Lyrics is { } l ? $"{l.Source}, {l.Lines.Count} lines, synced={l.IsSynced}" : "none")}{(s.IsInstrumental ? ", instrumental" : "")}",
             $"pronunciation: ICU {Sika.Core.Lyrics.Icu.LibraryName ?? "missing"}",
-            $"media controls: {(_settings.UseMediaControls ? _media?.Current?.ToString() ?? "no session" : "off")}",
+            $"media controls: {(_settings.ListenMode == ListenMode.Microphone ? "not used (microphone)" : _settings.UseMediaControls ? _media?.Current?.ToString() ?? "no session" : "off")}",
             $"settings: interval {(int)_settings.RecognitionInterval} s, panel {(_settings.PanelVisible ? "on" : "off")}, pronunciation {(_settings.ShowPronunciation ? "on" : "off")}",
             "",
             "--- last log lines ---",
@@ -380,11 +438,18 @@ public sealed class AppController : IDisposable
         Log.Info("app: diagnostics copied to clipboard");
     }
 
+    /// <summary>The WASAPI capture that feeds the engine right now (with the fallback source: the one in use).</summary>
+    private WasapiCaptureSource? CaptureInUse() => _source switch
+    {
+        FallbackAudioSource f => (f.Input == AudioInput.SystemAudio ? f.Primary : f.Fallback) as WasapiCaptureSource,
+        var s => s as WasapiCaptureSource,
+    };
+
     // MARK: Windows
 
     private void ShowSettings(SettingsWindow.Tab? tab)
     {
-        _settingsWindow ??= new SettingsWindow(_settings, _paths, DiagnosticsText, () => (_source as WasapiLoopbackSource)?.Output());
+        _settingsWindow ??= new SettingsWindow(_settings, _paths, DiagnosticsText, () => CaptureInUse()?.Output());
         _settingsWindow.ShowTab(tab);
     }
 
@@ -413,6 +478,13 @@ public sealed class AppController : IDisposable
     private void Reidentify() => _engine?.ReidentifyNow();
 
     public static void OpenSoundSettings() => OpenPath("ms-settings:sound");
+    public static void OpenMicrophoneSettings() => OpenPath("ms-settings:privacy-microphone");
+
+    /// <summary>The settings page that fixes "can't hear": microphone privacy, or the sound devices.</summary>
+    private void OpenFixSettings()
+    {
+        if (_source?.Input == AudioInput.Microphone) OpenMicrophoneSettings(); else OpenSoundSettings();
+    }
 
     public static void OpenFolder(string path)
     {

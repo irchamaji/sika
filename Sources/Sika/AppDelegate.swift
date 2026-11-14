@@ -30,6 +30,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var menuBarToggle: NSMenuItem!
     private var panelToggle: NSMenuItem!
     private var pronunciationToggle: NSMenuItem!
+    private var listenItems: [AppSettings.ListenMode: NSMenuItem] = [:]
+    /// The mode the running (or last attempted) engine was started with.
+    private var engineMode: AppSettings.ListenMode?
     private let historyMenu = NSMenu()
 
     // Display state
@@ -50,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             earlier: { [weak self] in self?.lyricsEarlier() },
             later: { [weak self] in self?.lyricsLater() },
             hide: { [weak self] in self?.settings.panelVisible = false },
-            openPrivacySettings: { PrivacySettings.open() },
+            openPrivacySettings: { [weak self] in self?.openPrivacy() },
             openSettings: { [weak self] in self?.settingsWindow.show(.panel) },
             openLyricsWindow: { [weak self] in self?.lyricsWindow.show() }))
         settingsWindow = SettingsWindowController(settings: settings, paths: paths)
@@ -128,6 +131,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         [menuBarToggle, panelToggle, pronunciationToggle].forEach { menu.addItem($0) }
         menu.addItem(.separator())
 
+        // Listen to…
+        var listen: [NSMenuItem] = []
+        for mode in AppSettings.ListenMode.allCases {
+            let i = item(mode.menuTitle, #selector(chooseListenMode(_:)))
+            i.representedObject = mode.rawValue
+            listenItems[mode] = i
+            listen.append(i)
+        }
+        listenItems[.microphone]?.toolTip = "Recognise music playing around you (café, office, TV)"
+        listenItems[.both]?.toolTip = "What the Mac plays while it plays; the microphone when the Mac is quiet"
+        menu.addItem(submenu("Listen To", listen))
+        menu.addItem(.separator())
+
         // App
         let historyItem = NSMenuItem(title: "Recent Songs", action: nil, keyEquivalent: "")
         historyItem.submenu = historyMenu
@@ -149,6 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menuBarToggle.state = settings.menuBarLyrics ? .on : .off
         panelToggle.state = settings.panelVisible ? .on : .off
         pronunciationToggle.state = settings.showPronunciation ? .on : .off
+        for (mode, i) in listenItems { i.state = settings.listenMode == mode ? .on : .off }
     }
 
     /// Refresh the live bits (level, position, history) every time the menu opens.
@@ -207,7 +224,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         var options = NowPlayingEngine.Options()
         options.scheduler.trackingInterval = settings.recognitionInterval
-        let engine = NowPlayingEngine.standard(paths: paths, source: SystemAudioTap(onlyPID: pid), options: options)
+        let mode = settings.listenMode
+        engineMode = mode
+        let source: AudioSource
+        switch mode {
+        case .systemAudio: source = SystemAudioTap(onlyPID: pid)
+        case .microphone: source = MicrophoneSource()
+        case .both: source = FallbackAudioSource(primary: SystemAudioTap(onlyPID: pid), fallback: MicrophoneSource())
+        }
+        let engine = NowPlayingEngine.standard(paths: paths, source: source, options: options)
         engine.onChange = { [weak self] in self?.render($0) }
         do {
             try engine.start()
@@ -219,7 +244,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         render(engine.snapshot)
     }
 
+    /// Switch between system audio and the microphone: a new engine on the new source.
+    private func restartEngine() {
+        if let old = engine {
+            old.onChange = nil
+            old.stop()
+            engine = nil
+            // Tearing down the system-audio tap can block inside CoreAudio: not on the main thread.
+            DispatchQueue.global(qos: .utility).async { old.stop(stopAudio: true) }
+        }
+        Log.info("app: listen to \(settings.listenMode.rawValue) now")
+        startEngine()
+    }
+
     private func settingsChanged() {
+        if engineMode != nil, engineMode != settings.listenMode { restartEngine() }
         engine?.setTrackingInterval(settings.recognitionInterval)
         panel.applySettings()
         syncToggles()
@@ -243,9 +282,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // Only say something here when it isn't the normal "playing with synced lyrics" case.
         switch (np.status, np.audioLooksBlocked) {
-        case (_, true): statusInfoItem.title = "⚠️ Sika can’t hear your Mac"
+        case (_, true):
+            statusInfoItem.title = np.input == .microphone ? "⚠️ Sika can’t hear the microphone" : "⚠️ Sika can’t hear your Mac"
         case (.paused, _): statusInfoItem.title = "Paused (silence)"
-        case (.searching, _): statusInfoItem.title = np.isIdentifying ? "Identifying…" : "Waiting for music"
+        case (.searching, _):
+            let via = settings.listenMode == .both ? (np.input == .microphone ? " (microphone)" : " (Mac audio)") : ""
+            statusInfoItem.title = (np.isIdentifying ? "Identifying…" : "Waiting for music") + via
         case (.uncertain, _): statusInfoItem.title = "Not sure this song is still playing…"
         case (.tracking, _):
             if np.isInstrumental { statusInfoItem.title = "" }
@@ -255,6 +297,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         statusInfoItem.isHidden = statusInfoItem.title.isEmpty
         permissionItem.isHidden = !np.audioLooksBlocked
+        permissionItem.title = np.input == .microphone ? "Allow Microphone Access…" : "Allow System Audio Recording…"
 
         let hasTrack = np.track != nil
         adjustItem.title = np.lyricsOffset == 0 ? "Adjust Lyrics"
@@ -292,8 +335,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var out = """
         Sika \(info?["CFBundleShortVersionString"] as? String ?? "dev") (\(info?["CFBundleVersion"] as? String ?? "-"))
         macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
-        status: \(s.status.rawValue)\(s.isIdentifying ? " (identifying)" : "")\(s.audioLooksBlocked ? " — CAN'T HEAR THE MAC" : "")
-        System Audio Recording permission: \(engine?.audioPermission.rawValue ?? "-")
+        status: \(s.status.rawValue)\(s.isIdentifying ? " (identifying)" : "")\(s.audioLooksBlocked ? " — CAN'T HEAR THE \(s.input == .microphone ? "MICROPHONE" : "MAC")" : "")
+        listen to: \(settings.listenMode.rawValue), in use now: \(s.input == .microphone ? "microphone" : "system audio")
+        \(s.input.permissionName) permission: \(engine?.audioPermission.rawValue ?? "-")
         audio level: \(String(format: "%.0f", s.levelDB)) dBFS
         track: \(s.track.map { "\($0.title) — \($0.artist) [\($0.id)] isrc=\($0.isrc ?? "-")" } ?? "none")
         position: \(String(format: "%.1f", s.position)) s, offset \(String(format: "%+.2f", s.lyricsOffset)) s
@@ -362,7 +406,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func togglePanel() { settings.panelVisible.toggle() }
     @objc private func toggleMenuBarLyrics() { settings.menuBarLyrics.toggle() }
     @objc private func togglePronunciation() { settings.showPronunciation.toggle() }
-    @objc private func openPrivacy() { PrivacySettings.open() }
+    @objc private func chooseListenMode(_ sender: NSMenuItem) {
+        if let raw = sender.representedObject as? String, let mode = AppSettings.ListenMode(rawValue: raw) {
+            settings.listenMode = mode
+        }
+    }
+    @objc private func openPrivacy() { PrivacySettings.open(lastState.input) }
     @objc private func openSettings() { settingsWindow.show() }
     @objc private func showLyricsWindow() { lyricsWindow.show() }
     @objc private func copyDiagnostics() {

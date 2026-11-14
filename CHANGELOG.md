@@ -15,6 +15,24 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+## [0.5.0+6] - 2026-11-14
+
+### Added
+- **Listen to the microphone** (Mac and Windows): Sika can recognise music
+  playing around you (a café, the office, a TV). Menu → Listen To, or
+  Settings → General → Listen to, has three choices:
+  - what the computer plays (the default; the microphone stays off),
+  - the microphone only,
+  - both: what the computer plays while it plays, and the microphone once the
+    computer has been quiet for 3 seconds. It switches back as soon as the
+    computer plays again. The microphone stays on the whole time.
+
+  macOS asks for Microphone access the first time; on Windows, desktop apps
+  must be allowed to use the microphone. When access is blocked, the panel and
+  menu say "Sika can’t hear the microphone" and open the right privacy page.
+  Windows media controls aren't used as a hint while the microphone is in use.
+- `sika-cli listen --mic` and `--both` on both platforms.
+
 ### Fixed
 - The test suite no longer writes fake songs ("Song A — Artist") into
   `~/Library/Logs/sika/sika.log`, so the log and Copy Diagnostics only show

@@ -48,7 +48,7 @@ struct SettingsView: View {
             GeneralTab(settings: settings).tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsWindowController.Tab.general)
             PanelTab(settings: settings).tabItem { Label("Lyrics Panel", systemImage: "text.bubble") }.tag(SettingsWindowController.Tab.panel)
             ShortcutsTab().tabItem { Label("Shortcuts", systemImage: "keyboard") }.tag(SettingsWindowController.Tab.shortcuts)
-            AboutTab(paths: paths, diagnostics: diagnostics).tabItem { Label("About", systemImage: "info.circle") }.tag(SettingsWindowController.Tab.about)
+            AboutTab(settings: settings, paths: paths, diagnostics: diagnostics).tabItem { Label("About", systemImage: "info.circle") }.tag(SettingsWindowController.Tab.about)
         }
         .frame(width: 560, height: 640)
         .padding(.top, 8)
@@ -63,6 +63,10 @@ private struct GeneralTab: View {
     var body: some View {
         Form {
             Section("Recognition") {
+                Picker("Listen to", selection: $settings.listenMode) {
+                    ForEach(AppSettings.ListenMode.allCases) { Text($0.label).tag($0) }
+                }
+                Text(listenCaption).font(.caption).foregroundStyle(.secondary)
                 Picker("Re-check the song every", selection: $settings.recognitionInterval) {
                     Text("5 seconds").tag(5.0)
                     Text("10 seconds").tag(10.0)
@@ -89,6 +93,17 @@ private struct GeneralTab: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var listenCaption: String {
+        switch settings.listenMode {
+        case .systemAudio:
+            return "Sika recognises what your Mac plays. Choose the microphone to recognise music playing around you: in a café, the office, on TV."
+        case .microphone:
+            return "Sika recognises music playing around you through the microphone. It doesn’t hear what the Mac plays through headphones."
+        case .both:
+            return "While the Mac plays something, Sika listens to that. When the Mac has been quiet for 3 seconds, it listens to the microphone instead. The microphone stays on the whole time."
+        }
     }
 
     private func setLogin(_ on: Bool) {
@@ -209,6 +224,7 @@ private struct ShortcutsTab: View {
 }
 
 private struct AboutTab: View {
+    @ObservedObject var settings: AppSettings
     let paths: AppPaths
     let diagnostics: () -> String
     @State private var copied = false
@@ -216,7 +232,8 @@ private struct AboutTab: View {
     var body: some View {
         Form {
             Section("Sika") {
-                LabeledContent("Recognition", value: "Shazam (system audio, no microphone)")
+                LabeledContent("Recognition", value: ["systemAudio": "Shazam (system audio)", "microphone": "Shazam (microphone)",
+                                                      "both": "Shazam (system audio, else microphone)"][settings.listenMode.rawValue]!)
                 LabeledContent("Lyrics", value: "LRCLIB + your own .lrc files")
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")
             }
@@ -226,8 +243,11 @@ private struct AboutTab: View {
                 Button("Open Log") { NSWorkspace.shared.open(Log.fileURL) }
             }
             Section("Permission") {
-                Button("Open Screen & System Audio Recording Settings") { PrivacySettings.open() }
+                Button("Open Screen & System Audio Recording Settings") { PrivacySettings.open(.systemAudio) }
                 Text("Sika needs “System Audio Recording” to hear what your Mac plays.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Open Microphone Settings") { PrivacySettings.open(.microphone) }
+                Text("Only needed when Sika listens to the microphone (Settings → General → Listen to).")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Troubleshooting") {
@@ -250,9 +270,9 @@ private struct AboutTab: View {
 }
 
 enum PrivacySettings {
-    /// Privacy & Security → Screen & System Audio Recording.
-    static func open() {
-        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!
-        NSWorkspace.shared.open(url)
+    /// Privacy & Security → Screen & System Audio Recording, or → Microphone.
+    static func open(_ input: AudioInput) {
+        let pane = input == .microphone ? "Privacy_Microphone" : "Privacy_ScreenCapture"
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!)
     }
 }

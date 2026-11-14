@@ -37,6 +37,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSUIElement</key><true/>
   <key>NSAudioCaptureUsageDescription</key>
   <string>Sika listens to what your Mac is playing to recognise the song and show synced lyrics.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>When “Listen to Microphone” is on, Sika listens to music playing around you to recognise the song and show synced lyrics. Audio is only turned into a fingerprint, never saved.</string>
 </dict>
 </plist>
 PLIST

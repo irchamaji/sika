@@ -13,9 +13,21 @@ public interface IAudioSource
     /// <summary>Whether capture is working. Windows needs no permission for loopback, so this is about
     /// the device: no output device, or capture failed to start. Feeds the "can't hear your PC" hint.</summary>
     CaptureStatus Status { get; }
+
+    /// <summary>Which kind of input this is (decides the "can't hear" wording and which settings page helps).</summary>
+    AudioInput Input => AudioInput.SystemAudio;
 }
 
 public enum CaptureStatus { Working, Failed, Unknown }
+
+/// <summary>Where Sika's audio comes from.</summary>
+public enum AudioInput
+{
+    /// <summary>What the PC itself plays (WASAPI loopback).</summary>
+    SystemAudio,
+    /// <summary>What the microphone hears: music in the room, a café, a TV.</summary>
+    Microphone,
+}
 
 /// <summary>
 /// Converts interleaved float PCM at any rate and channel count to 16 kHz mono Int16. Streaming-safe: keeps

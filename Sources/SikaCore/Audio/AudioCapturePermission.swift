@@ -1,6 +1,7 @@
+import AVFoundation
 import Foundation
 
-/// The "System Audio Recording" (kTCCServiceAudioCapture) permission, as macOS reports it.
+/// The "System Audio Recording" (kTCCServiceAudioCapture) or "Microphone" permission, as macOS reports it.
 ///
 /// Why this exists: without permission, a Core Audio tap delivers pure digital silence instead of an
 /// error, and so does a Mac where nothing is playing. Silence alone can't tell the two apart, so we
@@ -28,7 +29,22 @@ public enum AudioCapturePermission: String, Sendable {
         }
     }
 
-    /// Whether to tell the user "Sika can’t hear your Mac".
+    /// Status of the "Microphone" permission (public API, no prompt).
+    public static func microphone() -> AudioCapturePermission {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: return .granted
+        case .denied, .restricted: return .denied
+        case .notDetermined: return .unknown
+        @unknown default: return .unknown
+        }
+    }
+
+    /// The permission that `input` needs.
+    public static func check(for input: AudioInput) -> AudioCapturePermission {
+        input == .microphone ? microphone() : check()
+    }
+
+    /// Whether to tell the user "Sika can’t hear your Mac" (or the microphone).
     /// - silentFor: how long capture has been pure digital silence.
     /// - heardSound: capture has delivered real (non-zero) audio at some point since launch.
     public static func looksBlocked(_ p: AudioCapturePermission, silentFor: TimeInterval, heardSound: Bool,

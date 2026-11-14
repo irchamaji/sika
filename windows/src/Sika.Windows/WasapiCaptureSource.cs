@@ -8,21 +8,21 @@ using Sika.Core.Support;
 namespace Sika.Windows;
 
 /// <summary>
-/// Hears what the PC plays: WASAPI loopback on the default output device (the Mac app's SystemAudioTap).
-/// No microphone and no permission prompt. Handles the Windows-specific quirks:
+/// WASAPI capture on the default device of one direction: <see cref="WasapiLoopbackSource"/> (what the PC plays) or
+/// <see cref="WasapiMicrophoneSource"/> (what the microphone hears). Handles the Windows-specific quirks:
 /// - loopback delivers <em>no packets</em> while nothing plays, so gaps are filled with silence (the engine's
 ///   pause detection needs a steady stream, like the Mac tap gives);
-/// - the default device can change (headphones, Bluetooth, HDMI): capture re-opens on the new one;
+/// - the default device can change (headphones, Bluetooth, HDMI, a USB mic): capture re-opens on the new one;
 /// - a device that disappears mid-capture is retried every few seconds.
 /// </summary>
-public sealed class WasapiLoopbackSource : IAudioSource, IDisposable
+public abstract class WasapiCaptureSource : IAudioSource, IDisposable
 {
     public sealed record OutputInfo(string Device, bool Muted, float Volume, string Format);
 
     private readonly object _lock = new();
     private readonly MMDeviceEnumerator _enumerator = new();
     private readonly DeviceNotifications _notifications;
-    private WasapiLoopbackCapture? _capture;
+    private WasapiCapture? _capture;
     private MMDevice? _device;
     private To16kMono? _converter;
     private bool _isFloat;
@@ -33,11 +33,19 @@ public sealed class WasapiLoopbackSource : IAudioSource, IDisposable
     private bool _running;
     private volatile CaptureStatus _status = CaptureStatus.Unknown;
 
-    public WasapiLoopbackSource() => _notifications = new DeviceNotifications(this);
+    protected WasapiCaptureSource() => _notifications = new DeviceNotifications(this);
 
-    public string Label { get { lock (_lock) return _device is { } d ? $"system audio ({d.FriendlyName})" : "system audio"; } }
+    /// <summary>Render = loopback of the output device, Capture = the microphone.</summary>
+    protected abstract DataFlow Flow { get; }
+    /// <summary>"system audio" / "microphone", for the label and the log.</summary>
+    protected abstract string Kind { get; }
+    protected abstract WasapiCapture CreateCapture(MMDevice device);
 
-    public CaptureStatus Status => _status;
+    public abstract AudioInput Input { get; }
+
+    public string Label { get { lock (_lock) return _device is { } d ? $"{Kind} ({d.FriendlyName})" : Kind; } }
+
+    public virtual CaptureStatus Status => _status;
 
     public void Start(Action<short[]> handler)
     {
@@ -67,7 +75,7 @@ public sealed class WasapiLoopbackSource : IAudioSource, IDisposable
         _enumerator.Dispose();
     }
 
-    /// <summary>Default output device, mute state and mix format (for Troubleshooting / diagnostics).</summary>
+    /// <summary>The device in use, its mute state and mix format (for Troubleshooting / diagnostics).</summary>
     public OutputInfo? Output()
     {
         lock (_lock)
@@ -91,8 +99,8 @@ public sealed class WasapiLoopbackSource : IAudioSource, IDisposable
             CloseLocked();
             try
             {
-                _device = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-                var capture = new WasapiLoopbackCapture(_device);
+                _device = _enumerator.GetDefaultAudioEndpoint(Flow, Role.Multimedia);
+                var capture = CreateCapture(_device);
                 var fmt = capture.WaveFormat;
                 _isFloat = fmt.BitsPerSample == 32 && (fmt.Encoding == WaveFormatEncoding.IeeeFloat
                     || fmt is WaveFormatExtensible ext && ext.SubFormat == NAudio.Dmo.AudioMediaSubtypes.MEDIASUBTYPE_IEEE_FLOAT);
@@ -105,7 +113,7 @@ public sealed class WasapiLoopbackSource : IAudioSource, IDisposable
                 _capture = capture;
                 _fedUntil = DateTime.UtcNow;
                 _status = CaptureStatus.Working;
-                Log.Info($"audio: capturing {_device.FriendlyName} ({fmt.SampleRate} Hz, {fmt.Channels} ch, {(_isFloat ? "float" : "16-bit")})");
+                Log.Info($"audio: capturing {Kind} from {_device.FriendlyName} ({fmt.SampleRate} Hz, {fmt.Channels} ch, {(_isFloat ? "float" : "16-bit")})");
             }
             catch (Exception e) when (e is COMException or InvalidOperationException or NotSupportedException or ArgumentException)
             {
@@ -189,21 +197,75 @@ public sealed class WasapiLoopbackSource : IAudioSource, IDisposable
 
     private void DefaultDeviceChanged()
     {
-        Log.Info("audio: default output device changed");
+        Log.Info($"audio: default {(Flow == DataFlow.Render ? "output" : "input")} device changed");
         ScheduleRetry(500);       // let Windows settle, then re-open on the new device
     }
 
-    /// <summary>IMMNotificationClient: tells us when the default output device changes.</summary>
-    private sealed class DeviceNotifications(WasapiLoopbackSource owner) : IMMNotificationClient
+    /// <summary>IMMNotificationClient: tells us when the default device changes.</summary>
+    private sealed class DeviceNotifications(WasapiCaptureSource owner) : IMMNotificationClient
     {
         public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId)
         {
-            if (flow == DataFlow.Render && role == Role.Multimedia) owner.DefaultDeviceChanged();
+            if (flow == owner.Flow && role == Role.Multimedia) owner.DefaultDeviceChanged();
         }
 
         public void OnDeviceStateChanged(string deviceId, DeviceState newState) { }
         public void OnDeviceAdded(string pwstrDeviceId) { }
         public void OnDeviceRemoved(string deviceId) { }
         public void OnPropertyValueChanged(string pwstrDeviceId, PropertyKey key) { }
+    }
+}
+
+/// <summary>
+/// Hears what the PC plays: WASAPI loopback on the default output device (the Mac app's SystemAudioTap).
+/// No microphone and no permission prompt.
+/// </summary>
+public sealed class WasapiLoopbackSource : WasapiCaptureSource
+{
+    protected override DataFlow Flow => DataFlow.Render;
+    protected override string Kind => "system audio";
+    protected override WasapiCapture CreateCapture(MMDevice device) => new WasapiLoopbackCapture(device);
+    public override AudioInput Input => AudioInput.SystemAudio;
+}
+
+/// <summary>
+/// Hears the room through the default recording device (music in a café, an office, from a TV): the Mac app's
+/// MicrophoneSource. When Windows' microphone privacy setting blocks desktop apps, WASAPI still opens but delivers
+/// silence, so <see cref="Status"/> reads that setting and reports <see cref="CaptureStatus.Failed"/> instead.
+/// </summary>
+public sealed class WasapiMicrophoneSource : WasapiCaptureSource
+{
+    protected override DataFlow Flow => DataFlow.Capture;
+    protected override string Kind => "microphone";
+    protected override WasapiCapture CreateCapture(MMDevice device) => new WasapiCapture(device);
+    public override AudioInput Input => AudioInput.Microphone;
+
+    public override CaptureStatus Status => MicrophoneAccess.IsBlocked() ? CaptureStatus.Failed : base.Status;
+}
+
+/// <summary>Windows' "Microphone access" privacy switches (Settings → Privacy &amp; security → Microphone).</summary>
+public static class MicrophoneAccess
+{
+    private const string Store = @"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
+
+    /// <summary>True when microphone access is off for this device, for this user, or for desktop apps.</summary>
+    public static bool IsBlocked()
+    {
+        try
+        {
+            return Denied(Microsoft.Win32.Registry.LocalMachine, Store)
+                || Denied(Microsoft.Win32.Registry.CurrentUser, Store)
+                || Denied(Microsoft.Win32.Registry.CurrentUser, Store + @"\NonPackaged");
+        }
+        catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return false;
+        }
+    }
+
+    private static bool Denied(Microsoft.Win32.RegistryKey root, string path)
+    {
+        using var key = root.OpenSubKey(path);
+        return key?.GetValue("Value") is string v && v.Equals("Deny", StringComparison.OrdinalIgnoreCase);
     }
 }

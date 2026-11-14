@@ -23,12 +23,19 @@
                     <TextBlock Style="{StaticResource SectionHeader}" Text="Recognition" />
                     <Grid Style="{StaticResource Row}">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="Listen to" VerticalAlignment="Center" />
+                        <ComboBox x:Name="ListenBox" Grid.Column="1" MinWidth="220" DisplayMemberPath="Label" SelectedValuePath="Mode"
+                                  SelectedValue="{Binding ListenMode}" />
+                    </Grid>
+                    <TextBlock x:Name="MicrophoneCaption" Style="{StaticResource Caption}" />
+                    <Grid Style="{StaticResource Row}">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                         <TextBlock Text="Re-check the song every" VerticalAlignment="Center" />
                         <ComboBox x:Name="IntervalBox" Grid.Column="1" MinWidth="140" DisplayMemberPath="Label" SelectedValuePath="Seconds"
                                   SelectedValue="{Binding RecognitionInterval}" />
                     </Grid>
                     <TextBlock Style="{StaticResource Caption}" Text="Shorter catches song changes sooner; longer sends fewer requests to Shazam." />
-                    <CheckBox Content="Use Windows media controls to notice song changes sooner" IsChecked="{Binding UseMediaControls}" />
+                    <CheckBox x:Name="MediaControlsBox" Content="Use Windows media controls to notice song changes sooner" IsChecked="{Binding UseMediaControls}" />
                     <TextBlock Style="{StaticResource Caption}" Text="When Spotify, a browser or a player moves on to the next song, Sika identifies it right away. It also keeps the lyrics running through very quiet parts. Shazam still decides which song it is." />
 
                     <TextBlock Style="{StaticResource SectionHeader}" Text="Tray icon" />
@@ -131,7 +138,7 @@
                         <Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                         <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
                         <TextBlock Text="Recognition" Margin="0,3" />
-                        <TextBlock Grid.Column="1" Text="Shazam (what the PC plays, no microphone)" Margin="0,3" TextWrapping="Wrap" />
+                        <TextBlock Grid.Column="1" x:Name="RecognitionText" Margin="0,3" TextWrapping="Wrap" />
                         <TextBlock Grid.Row="1" Text="Lyrics" Margin="0,3" />
                         <TextBlock Grid.Row="1" Grid.Column="1" Text="LRCLIB + your own .lrc files" Margin="0,3" />
                         <TextBlock Grid.Row="2" Text="Version" Margin="0,3" />
@@ -147,9 +154,12 @@
 
                     <TextBlock Style="{StaticResource SectionHeader}" Text="Audio" />
                     <TextBlock x:Name="OutputText" TextWrapping="Wrap" Margin="0,0,0,6" />
-                    <Button Content="Open Sound Settings" HorizontalAlignment="Left" Click="OpenSound_Click" />
+                    <WrapPanel>
+                        <Button Content="Open Sound Settings" Margin="0,0,8,8" Click="OpenSound_Click" />
+                        <Button Content="Open Microphone Privacy Settings" Margin="0,0,8,8" Click="OpenMicrophone_Click" />
+                    </WrapPanel>
                     <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
-                               Text="Sika hears whatever plays on the default output device. Windows asks no permission for this. Apps that take exclusive control of the device can't be heard." />
+                               Text="Sika hears whatever plays on the default output device. Windows asks no permission for this. Apps that take exclusive control of the device can't be heard. When Sika listens to the microphone (General → Listen to), it uses the default recording device; Windows must allow desktop apps to use the microphone." />
 
                     <TextBlock Style="{StaticResource SectionHeader}" Text="Troubleshooting" />
                     <Button x:Name="CopyButton" Content="Copy Diagnostics" HorizontalAlignment="Left" Click="CopyDiagnostics_Click" />

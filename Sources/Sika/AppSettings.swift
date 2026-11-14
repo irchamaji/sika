@@ -23,6 +23,27 @@ final class AppSettings: ObservableObject {
     // MARK: General
     @Published var recognitionInterval: Double { didSet { d.set(recognitionInterval, forKey: "recognitionInterval") } }
     @Published var showPronunciation: Bool { didSet { d.set(showPronunciation, forKey: "showPronunciation") } }
+    /// What Sika listens to. The microphone is off by default.
+    @Published var listenMode: ListenMode { didSet { d.set(listenMode.rawValue, forKey: "listenMode") } }
+
+    enum ListenMode: String, CaseIterable, Identifiable {
+        /// What the Mac plays (the default).
+        case systemAudio
+        /// The microphone only: music in the room, a café, a TV.
+        case microphone
+        /// Both: what the Mac plays while it plays, otherwise the microphone.
+        case both
+        var id: String { rawValue }
+        var label: String {
+            ["systemAudio": "What the Mac plays", "microphone": "The microphone",
+             "both": "The Mac, else the microphone"][rawValue]!
+        }
+        var menuTitle: String {
+            ["systemAudio": "Mac Audio", "microphone": "Microphone",
+             "both": "Mac Audio, Then Microphone"][rawValue]!
+        }
+        var usesMicrophone: Bool { self != .systemAudio }
+    }
 
     // MARK: Menu bar
     @Published var menuBarLyrics: Bool { didSet { d.set(menuBarLyrics, forKey: "menuBarLyrics") } }
@@ -71,6 +92,7 @@ final class AppSettings: ObservableObject {
         func dbl(_ k: String, _ def: Double) -> Double { ud.object(forKey: k) as? Double ?? def }
         recognitionInterval = dbl("recognitionInterval", 10)
         showPronunciation = bool("showPronunciation", true)
+        listenMode = ListenMode(rawValue: ud.string(forKey: "listenMode") ?? "") ?? .systemAudio
         menuBarLyrics = bool("menuBarLyrics", true)
         menuBarChars = ud.object(forKey: "menuBarChars") as? Int ?? 48
         panelVisible = bool("panelVisible", true)

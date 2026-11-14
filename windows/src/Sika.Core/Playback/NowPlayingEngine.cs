@@ -85,6 +85,9 @@ public sealed class NowPlayingEngine
     /// <summary>A re-match put the song somewhere else; jump there only if the next match agrees.</summary>
     private (double Position, DateTime At)? _resyncCandidate;
 
+    /// <summary>Which kind of input the engine listens to.</summary>
+    public AudioInput Input => _source.Input;
+
     /// <summary>Last known capture status (for diagnostics).</summary>
     public CaptureStatus CaptureStatus { get { lock (_lock) return _capture; } }
 
@@ -126,7 +129,7 @@ public sealed class NowPlayingEngine
         _context = SynchronizationContext.Current;
         _source.Start(samples => _ring.Append(samples));
         Log.Info($"engine: listening to {_source.Label}; re-match every {(int)Settings.Scheduler.TrackingInterval}s");
-        Update(s => s with { Status = PlaybackStatus.Searching });
+        Update(s => s with { Status = PlaybackStatus.Searching, Input = _source.Input });
         _loopCts = new CancellationTokenSource();
         var ct = _loopCts.Token;
         Task.Run(async () =>
@@ -148,7 +151,7 @@ public sealed class NowPlayingEngine
         _loopCts?.Cancel();
         _loopCts = null;
         if (stopAudio) _source.Stop();
-        Update(_ => new NowPlaying());
+        Update(_ => new NowPlaying { Input = _source.Input });
     }
 
     // MARK: - User actions (any thread)
@@ -269,6 +272,13 @@ public sealed class NowPlayingEngine
         // so ask the capture for its real status instead of guessing from silence.
         if (_ring.Level > -119) { _heardSound = true; _digitalSilenceSince = null; }
         else _digitalSilenceSince ??= now;
+        // The input in use can change while running (system audio ⇄ microphone fallback).
+        var inputNow = _source.Input;
+        if (inputNow != state.Input)
+        {
+            Update(s => s with { Input = inputNow });
+            _nextCaptureCheck = now;                        // the capture that matters changed with it
+        }
         if (now >= _nextCaptureCheck)
         {
             _nextCaptureCheck = now.AddSeconds(5);
@@ -288,7 +298,9 @@ public sealed class NowPlayingEngine
             if (blocked && !_warnedBlocked)
             {
                 _warnedBlocked = true;
-                Log.Info($"engine: can't hear the PC (capture {CaptureStatus}). Check the output device in Settings → System → Sound.");
+                Log.Info(_source.Input == AudioInput.Microphone
+                    ? $"engine: can't hear the microphone (capture {CaptureStatus}). Check Settings → Privacy & security → Microphone and the input device in Settings → System → Sound."
+                    : $"engine: can't hear the PC (capture {CaptureStatus}). Check the output device in Settings → System → Sound.");
             }
         }
 

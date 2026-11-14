@@ -84,6 +84,7 @@ internal sealed class FakeSource : IAudioSource
     private Action<short[]>? _handler;
     public string Label => "fake";
     public CaptureStatus Status { get; set; } = CaptureStatus.Working;
+    public AudioInput Input { get; set; } = AudioInput.SystemAudio;
     public void Start(Action<short[]> handler) => _handler = handler;
     public void Stop() { }
     public void Push(short[] samples) => _handler?.Invoke(samples);

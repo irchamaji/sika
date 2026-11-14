@@ -59,6 +59,8 @@ public sealed record NowPlaying
     public double LevelDb { get; init; } = -120;
     /// <summary>Capture isn't working (no output device, or capture failed).</summary>
     public bool AudioLooksBlocked { get; init; }
+    /// <summary>Where the audio comes from right now (decides the "can't hear" wording).</summary>
+    public AudioInput Input { get; init; } = AudioInput.SystemAudio;
     /// <summary>Sika is working out <em>which</em> song this is: nothing identified yet, a possible new song is being
     /// confirmed, or the user asked to re-identify. Routine re-checks of a known song don't count. Drives the tray animation.</summary>
     public bool IsIdentifying { get; init; }
@@ -79,7 +81,7 @@ public sealed record NowPlaying
     public bool SameDisplay(NowPlaying o) =>
         Status == o.Status && Track == o.Track && Equals(Lyrics, o.Lyrics) && LineIndex == o.LineIndex
         && LyricsOffset == o.LyricsOffset && IsInstrumental == o.IsInstrumental
-        && AudioLooksBlocked == o.AudioLooksBlocked && IsIdentifying == o.IsIdentifying;
+        && AudioLooksBlocked == o.AudioLooksBlocked && IsIdentifying == o.IsIdentifying && Input == o.Input;
 }
 
 /// <summary>
@@ -166,6 +168,8 @@ public sealed record PanelContent
 
     public const string CantHearTitle = "Sika can’t hear your PC";
     public const string CantHearDetail = "Open sound settings";
+    public const string CantHearMicTitle = "Sika can’t hear the microphone";
+    public const string CantHearMicDetail = "Open microphone settings";
 
     /// <summary>null = hide the panel content.</summary>
     public static PanelContent? Make(NowPlaying np, Options? options = null, DateTime? songShownAt = null, DateTime? now = null)
@@ -173,7 +177,9 @@ public sealed record PanelContent
         options ??= new Options();
         var t = now ?? DateTime.UtcNow;
         if (np.AudioLooksBlocked)
-            return new PanelContent { Style = ContentStyle.Status, Primary = CantHearTitle, Secondary = CantHearDetail, NeedsAction = true };
+            return np.Input == AudioInput.Microphone
+                ? new PanelContent { Style = ContentStyle.Status, Primary = CantHearMicTitle, Secondary = CantHearMicDetail, NeedsAction = true }
+                : new PanelContent { Style = ContentStyle.Status, Primary = CantHearTitle, Secondary = CantHearDetail, NeedsAction = true };
         switch (np.Status)
         {
             case PlaybackStatus.Idle:
