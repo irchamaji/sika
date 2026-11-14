@@ -7,9 +7,10 @@ sika-cli: debug tool for the sika engine
   sika-cli recognize <audio-file> [startSec=30] [lengthSec=10]
   sika-cli lyrics "<title>" "<artist>"     (shows pronunciation for non-Latin lyrics)
   sika-cli romanize "<text>" [ja|zh]      (pronunciation in Latin letters)
-  sika-cli listen [--interval 10] [--pid PID] [--seconds N] [--mic | --both]
+  sika-cli listen [--interval 10] [--pid PID] [--seconds N] [--mic | --both | --pear]
       (--both: the Mac while it plays, else the microphone. Needs System Audio Recording, and Microphone with --mic/--both:
        run it from the app bundle, see scripts/run.sh)
+      (--pear: follow Pear Desktop's API Server while it plays, else the Mac. Shares the app's token.)
 
 """
 
@@ -56,11 +57,12 @@ func listen(_ a: [String]) async {
     var options = NowPlayingEngine.Options()
     var pid: pid_t?
     var seconds: Double?
-    var mic = false, both = false
+    var mic = false, both = false, pear = false
     var i = 0
     while i < a.count {
         if a[i] == "--mic" { mic = true; i += 1; continue }
         if a[i] == "--both" { both = true; i += 1; continue }
+        if a[i] == "--pear" { pear = true; i += 1; continue }
         let v = i + 1 < a.count ? a[i + 1] : ""
         switch a[i] {
         case "--interval": options.interval = Double(v) ?? 10
@@ -74,8 +76,14 @@ func listen(_ a: [String]) async {
     if both { source = FallbackAudioSource(primary: SystemAudioTap(onlyPID: pid), fallback: MicrophoneSource()) }
     else if mic { source = MicrophoneSource() }
     else { source = SystemAudioTap(onlyPID: pid) }
-    let engine = NowPlayingEngine(source: source, options: options)
+    let player: PlayerLink? = pear ? PearDesktopLink(tokenFile: AppPaths().pearDesktopToken) : nil
+    let engine = NowPlayingEngine(source: source, player: player, options: options)
+    var lastSong: String?
     engine.onChange = { np in
+        if let t = np.track, t.id != lastSong {
+            lastSong = t.id
+            print("🎵 \(t.title) — \(t.artist)\(np.followingPlayer ? " (Pear Desktop)" : "")")
+        }
         if let line = np.currentLine {
             print(String(format: "   %d:%04.1f  %@", Int(line.time) / 60,
                          line.time.truncatingRemainder(dividingBy: 60), line.text.isEmpty ? "♪" : line.text))

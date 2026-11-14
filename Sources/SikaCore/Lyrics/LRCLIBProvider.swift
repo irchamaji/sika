@@ -28,7 +28,7 @@ public struct LRCLIBProvider: LyricsProvider {
         if entries.isEmpty {
             entries = try await search([.init(name: "q", value: "\(title) \(artist)")])
         }
-        guard let best = Self.best(entries, title: track.title, artist: track.artist) else { return nil }
+        guard let best = Self.best(entries, title: track.title, artist: track.artist, duration: track.duration) else { return nil }
         return Self.lyrics(from: best)
     }
 
@@ -43,7 +43,7 @@ public struct LRCLIBProvider: LyricsProvider {
             entries = try await search([.init(name: "track_name", value: title), .init(name: "artist_name", value: artist)])
             if entries.isEmpty { entries = try await search([.init(name: "q", value: "\(title) \(artist)")]) }
         }
-        return Self.ranked(entries, title: track.title, artist: track.artist)
+        return Self.ranked(entries, title: track.title, artist: track.artist, duration: track.duration)
     }
 
     /// One entry by id (GET /api/get/{id}).
@@ -77,27 +77,36 @@ public struct LRCLIBProvider: LyricsProvider {
     // MARK: Ranking (pure, unit-tested)
 
     /// Best first; ties keep the API order.
-    static func ranked(_ entries: [Entry], title: String, artist: String) -> [Entry] {
+    static func ranked(_ entries: [Entry], title: String, artist: String, duration: Double? = nil) -> [Entry] {
         entries.enumerated()
             .sorted { a, b in
-                let sa = score(a.element, title, artist), sb = score(b.element, title, artist)
+                let sa = score(a.element, title, artist, duration), sb = score(b.element, title, artist, duration)
                 return sa != sb ? sa > sb : a.offset < b.offset
             }
             .map(\.element)
     }
 
-    static func best(_ entries: [Entry], title: String, artist: String) -> Entry? {
+    static func best(_ entries: [Entry], title: String, artist: String, duration: Double? = nil) -> Entry? {
         entries.enumerated().max { a, b in
-            let sa = score(a.element, title, artist), sb = score(b.element, title, artist)
+            let sa = score(a.element, title, artist, duration), sb = score(b.element, title, artist, duration)
             return sa != sb ? sa < sb : a.offset > b.offset    // tie → keep the earlier (API order)
         }?.element
     }
 
-    static func score(_ e: Entry, _ title: String, _ artist: String) -> Double {
+    /// `duration` = length of the song being played, when known (Pear Desktop knows it, Shazam doesn't).
+    /// LRCLIB often has several versions of a song (radio edit, album, live) timed differently: the one
+    /// whose length matches is timed for this recording. Over 15 s off means another version, and plain
+    /// lyrics of the right one beat synced lyrics of the wrong one.
+    static func score(_ e: Entry, _ title: String, _ artist: String, _ duration: Double? = nil) -> Double {
         var s = 0.0
         if e.syncedLyrics?.isEmpty == false { s += 10 }
         if norm(e.trackName ?? "") == norm(cleanTitle(title)) { s += 5 }
         if norm(e.artistName ?? "").contains(norm(primaryArtist(artist))) { s += 3 }
+        if let want = duration, let have = e.duration, have >= Lyrics.minTrustedDuration {
+            let diff = abs(have - want)
+            s += diff <= 2 ? 4 : diff <= 5 ? 2 : diff <= 15 ? 0 : -12
+            s -= min(diff, 15) / 100                      // closer wins a tie
+        }
         return s
     }
 

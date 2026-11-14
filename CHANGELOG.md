@@ -15,6 +15,35 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+## [0.7.0+9] - 2026-11-14
+
+### Added
+- **Listen To → YouTube Music App (Pear Desktop), Then Mac Audio** (Mac): while
+  [Pear Desktop](https://github.com/pear-devs/pear-desktop) plays, Sika takes
+  the song, its length and its exact position from Pear Desktop's API Server
+  plugin instead of Shazam. The lyrics stay in time through seeks and pauses
+  (measured: Pear Desktop reports whole seconds 0–250 ms late; Sika locks onto
+  the earliest of the last 8, so it runs at most ~60 ms behind). When Pear
+  Desktop is paused while something else plays, or isn't running, Sika
+  recognises what the Mac plays as before. Setup: in Pear Desktop turn on
+  Plugins → API Server, quit and reopen it once (it only sends positions
+  after a restart), then click Allow when it asks about "sika". The token is
+  kept in `~/Library/Application Support/sika/pear-desktop-token`. The menu
+  says when Pear Desktop needs that Allow or that restart.
+  `sika-cli listen --pear` does the same in the terminal.
+
+### Changed
+- **Shorter menu** (Mac): the menu no longer repeats the song title and the
+  current lyric line (with its pronunciation) at the top; the menu bar and the
+  panel already show them. The top of the menu now only says what Sika is
+  doing when no song is known yet ("Listening…", "Identifying song…",
+  "Listening paused") and any warning, and the line under it hides when there
+  is nothing to say.
+- **LRCLIB picks the version timed for the song being played** when its
+  length is known (from Pear Desktop; Shazam doesn't give one): the entry
+  closest in length wins, and one more than 15 s off ranks below plain lyrics
+  of the right length, as in Pear Desktop's own lyrics plugin.
+
 ## [0.6.0+8] - 2026-11-14
 
 ### Changed

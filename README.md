@@ -63,10 +63,14 @@ scripts/tag-release.sh                   # tags HEAD as v<version>+<build>
 
 `bump-build.sh` refuses a version that isn't `X.Y.Z` or a build number at or below the highest tag. `tag-release.sh` refuses a dirty tree or a version with no CHANGELOG section. `install.sh` warns when the build number is already tagged on another commit.
 
-Debug CLI (recognize a file clip, look up lyrics):
+Debug CLI (recognize a file clip, look up lyrics, follow Pear Desktop):
 
 ```bash
 swift run sika-cli recognize ~/Downloads/song.mp3 30 10
+```
+
+```bash
+swift run sika-cli listen --pear --seconds 60
 ```
 
 The log is also written to `~/Library/Logs/sika/sika.log` (menu → Open Log).
@@ -77,13 +81,14 @@ The log is also written to `~/Library/Logs/sika/sika.log` (menu → Open Log).
 | `Sources/SikaCore/Recognition` | `Recognizer` protocol, `ShazamSignature` (fingerprint), `ShazamRecognizer` (free endpoint) |
 | `Sources/SikaCore/Playback` | `PlaybackClock`, `NowPlayingEngine` (scheduling, pause/resume, resync, lyrics, current line) |
 | `Sources/SikaCore/Lyrics` | `Lyrics` model, `LRCParser`, `LyricsProvider` protocol, `LRCLIBProvider` |
+| `Sources/SikaCore/Player` | `PlayerLink` (a music app that reports song and position), `PearDesktopLink` (Pear Desktop's API Server: token + WebSocket), `TickLock` (exact position from whole-second ticks) |
 | `Sources/SikaCore/Recognition/Scheduling.swift` | `RecognitionScheduler` (when to match, backoff), `TrackSwitcher` (two-match rule) |
 | `Sources/SikaCore/Store` | JSON stores in `~/Library/Application Support/sika`: per-song prefs (offset, instrumental), history, lyrics cache |
 | `Sources/SikaCore/Lyrics/LyricsChain.swift` | Local `.lrc` folder → cached LRCLIB |
 | `Sources/SikaCore/Playback/PanelContent.swift` | What the floating panel shows (lines with stable ids for the scroll animation) |
 | `Sources/Sika` | The app: menu bar, floating lyrics panel (`LyricsPanel`), settings window, global hotkeys, `--render-preview` |
 | `Sources/sika-cli` | Debug CLI |
-| `Tests/SikaCoreTests` | 102 tests: panel content, romanizer, signature, Shazam parsing, LRC, ranking, clock, ring buffer, scheduler, switching, stores, lyrics chain, engine behaviour |
+| `Tests/SikaCoreTests` | 119 tests: panel content, romanizer, signature, Shazam parsing, LRC, ranking, clock, ring buffer, scheduler, switching, stores, lyrics chain, Pear Desktop and tick lock, engine behaviour |
 
 ## Research docs
 

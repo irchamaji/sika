@@ -103,6 +103,8 @@ private struct GeneralTab: View {
             return "Sika recognises music playing around you through the microphone. It doesn’t hear what the Mac plays through headphones."
         case .both:
             return "While the Mac plays something, Sika listens to that. When the Mac has been quiet for 3 seconds, it listens to the microphone instead. The microphone stays on the whole time."
+        case .pearDesktop:
+            return "While the YouTube Music app Pear Desktop plays, Sika takes the song and its exact position from it: no Shazam, and the lyrics stay in time through seeks and pauses. In Pear Desktop turn on Plugins → API Server, then quit and reopen it once. The first time, it asks you to allow “sika”. When it isn’t playing, Sika listens to what the Mac plays."
         }
     }
 
@@ -233,7 +235,8 @@ private struct AboutTab: View {
         Form {
             Section("Sika") {
                 LabeledContent("Recognition", value: ["systemAudio": "Shazam (system audio)", "microphone": "Shazam (microphone)",
-                                                      "both": "Shazam (system audio, else microphone)"][settings.listenMode.rawValue]!)
+                                                      "both": "Shazam (system audio, else microphone)",
+                                                      "pearDesktop": "Pear Desktop, else Shazam (system audio)"][settings.listenMode.rawValue]!)
                 LabeledContent("Lyrics", value: "LRCLIB + your own .lrc files")
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")
             }

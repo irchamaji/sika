@@ -31,6 +31,10 @@ public struct NowPlaying: Sendable, Equatable {
     /// song is being confirmed, or the user asked to re-identify. Routine background re-checks
     /// of a known song don't count. Drives the menu-bar animation.
     public var isIdentifying = false
+    /// Connection to the music app Sika can follow (nil = not using one).
+    public var player: PlayerLinkStatus?
+    /// The song and position come from that app right now, not from Shazam.
+    public var followingPlayer = false
 
     public init() {}
 
@@ -46,11 +50,14 @@ public struct NowPlaying: Sendable, Equatable {
         status == o.status && track == o.track && lyrics == o.lyrics && lineIndex == o.lineIndex
             && lyricsOffset == o.lyricsOffset && isInstrumental == o.isInstrumental
             && audioLooksBlocked == o.audioLooksBlocked && isIdentifying == o.isIdentifying && input == o.input
+            && player == o.player && followingPlayer == o.followingPlayer
     }
 }
 
-/// Shazam-only "now playing" engine:
+/// "Now playing" engine:
 /// audio → ring buffer + silence gate → scheduled recognition → track switching → clock → lyrics → line.
+/// With a `PlayerLink` (Pear Desktop), the song and its position come from that app while it plays,
+/// and Shazam only runs when it doesn't.
 public final class NowPlayingEngine: @unchecked Sendable {
     public struct Options: Sendable {
         public var scheduler = RecognitionScheduler.Config()
@@ -74,6 +81,8 @@ public final class NowPlayingEngine: @unchecked Sendable {
         public var permissionCheck: (@Sendable () -> AudioCapturePermission)?
         public var blockedAfterDenied: TimeInterval = 3
         public var blockedAfterUnknown: TimeInterval = 60
+        /// The followed player has been paused this long while the Mac plays something else → recognise that.
+        public var playerPauseHandover: TimeInterval = 5
         public init() {}
 
         /// Back-compat shorthands.
@@ -91,6 +100,7 @@ public final class NowPlayingEngine: @unchecked Sendable {
     public let options: Options
     public let history: HistoryStore?
     private let source: AudioSource
+    private let player: PlayerLink?
     private let recognizer: Recognizer
     private let lyricsProvider: LyricsProvider
     private let prefs: TrackPrefsStore?
@@ -127,8 +137,11 @@ public final class NowPlayingEngine: @unchecked Sendable {
     private var digitalSilenceSince: Date?
     /// A user-requested re-identify is waiting for its result.
     private var userReidentifyPending = false
+    /// When the followed player paused (nil while it plays).
+    private var playerPausedSince: Date?
 
     public init(source: AudioSource,
+                player: PlayerLink? = nil,
                 recognizer: Recognizer = ShazamRecognizer(),
                 lyrics: LyricsProvider = LRCLIBProvider(),
                 prefs: TrackPrefsStore? = nil,
@@ -136,6 +149,7 @@ public final class NowPlayingEngine: @unchecked Sendable {
                 lyricsCache: LyricsCache? = nil,
                 options: Options = Options()) {
         self.source = source
+        self.player = player
         self.recognizer = recognizer
         self.lyricsProvider = lyrics
         self.prefs = prefs
@@ -148,13 +162,13 @@ public final class NowPlayingEngine: @unchecked Sendable {
 
     /// The standard setup: local .lrc files → cached LRCLIB, with prefs and history on disk.
     @available(macOS 14.2, *)
-    public static func standard(paths: AppPaths = AppPaths(), source: AudioSource,
+    public static func standard(paths: AppPaths = AppPaths(), source: AudioSource, player: PlayerLink? = nil,
                                 options: Options = Options()) -> NowPlayingEngine {
         let cache = LyricsCache(paths: paths)
         try? FileManager.default.createDirectory(at: paths.localLyrics, withIntermediateDirectories: true)
         let lyrics = ChainLyricsProvider([LocalLyricsProvider(directory: paths.localLyrics),
                                           CachedLyricsProvider(LRCLIBProvider(), cache: cache)])
-        return NowPlayingEngine(source: source, lyrics: lyrics, prefs: TrackPrefsStore(paths: paths),
+        return NowPlayingEngine(source: source, player: player, lyrics: lyrics, prefs: TrackPrefsStore(paths: paths),
                                 history: HistoryStore(paths: paths), lyricsCache: cache, options: options)
     }
 
@@ -178,8 +192,10 @@ public final class NowPlayingEngine: @unchecked Sendable {
             ring.append(converter!.convert(buffer))
         }
         startedAt = Date()
-        Log.info("engine: listening to \(source.label); re-match every \(Int(options.scheduler.trackingInterval))s")
-        update { $0.status = .searching; $0.input = source.input }
+        Log.info("engine: listening to \(source.label); re-match every \(Int(options.scheduler.trackingInterval))s"
+                 + (player.map { "; following \($0.label) while it plays" } ?? ""))
+        player?.start()
+        update { $0.status = .searching; $0.input = source.input; $0.player = player.map { _ in .connecting } }
         loopTask = Task.detached(priority: .userInitiated) { [weak self] in
             while let self, !Task.isCancelled {
                 await self.tick()
@@ -192,6 +208,7 @@ public final class NowPlayingEngine: @unchecked Sendable {
     public func stop(stopAudio: Bool = false) {
         loopTask?.cancel()
         loopTask = nil
+        player?.stop()
         if stopAudio { source.stop() }
         update { $0 = NowPlaying(); $0.input = source.input }
     }
@@ -299,10 +316,14 @@ public final class NowPlayingEngine: @unchecked Sendable {
                 Log.info("engine: \(source.input.permissionName) permission: \(p.rawValue)")
             }
         }
-        let blocked = AudioCapturePermission.looksBlocked(
+        // A music app that says what it plays (Pear Desktop) leads while it plays: no Shazam needed.
+        let following = await followPlayer(now: now, silent: silent, state: state)
+        if following { lock.withLock { reidentifyRequested = false } }
+
+        let blocked = !following && AudioCapturePermission.looksBlocked(
             permission, silentFor: digitalSilenceSince.map { now.timeIntervalSince($0) } ?? 0, heardSound: heardSound,
             deniedAfter: options.blockedAfterDenied, unknownAfter: options.blockedAfterUnknown)
-        if blocked != state.audioLooksBlocked {
+        if blocked != current.audioLooksBlocked {
             update { $0.audioLooksBlocked = blocked }
             if blocked && !warnedBlocked {
                 warnedBlocked = true
@@ -315,7 +336,9 @@ public final class NowPlayingEngine: @unchecked Sendable {
         }
 
         // Silence edges → pause / resume
-        if silent && !wasSilent {
+        if following {
+            // The player says when it plays and pauses.
+        } else if silent && !wasSilent {
             if clock.running {
                 clock.pause(at: ring.quietStartedAt ?? now)
                 Log.info(String(format: "engine: silence → paused at %.1fs", clock.position()))
@@ -324,7 +347,7 @@ public final class NowPlayingEngine: @unchecked Sendable {
         } else if !silent && wasSilent {
             resumedAt = now
             scheduler.soundResumed()
-            if state.track != nil {
+            if current.track != nil {
                 clock.resume(at: now)
                 update { $0.status = misses >= options.uncertainAfterMisses ? .uncertain : .tracking }
                 Log.info("engine: sound resumed")
@@ -335,14 +358,14 @@ public final class NowPlayingEngine: @unchecked Sendable {
         wasSilent = silent
 
         // Song over? (position well past the length the lyrics were timed for)
-        if let track = state.track, clock.running, let d = state.lyrics?.trustedDuration,
+        if !following, let track = current.track, clock.running, let d = current.lyrics?.trustedDuration,
            clock.position() > d + options.trackEndGrace {
             Log.info(String(format: "engine: %@ should have ended (%.0fs > %.0fs); searching", track.title, clock.position(), d))
             forgetTrack()
         }
 
         // Pending lyrics reload
-        if let track = state.track, lock.withLock({ () -> Bool in
+        if let track = current.track, lock.withLock({ () -> Bool in
             defer { lyricsReloadRequested = false }; return lyricsReloadRequested
         }) {
             await loadLyrics(for: track)
@@ -350,15 +373,15 @@ public final class NowPlayingEngine: @unchecked Sendable {
 
         // Schedule a recognition
         let phase: RecognitionScheduler.Phase =
-            state.track == nil ? .searching : (switcher.isConfirming || resyncCandidate != nil ? .confirming : .tracking(since: trackSince))
+            current.track == nil ? .searching : (switcher.isConfirming || resyncCandidate != nil ? .confirming : .tracking(since: trackSince))
         let forced = lock.withLock { reidentifyRequested }
         if forced { userReidentifyPending = true }
         publishIdentifying(silent: silent)
         let audible = ring.audibleSeconds(at: now)
-        if scheduler.shouldAttempt(now: now, phase: phase, silent: silent, audibleSeconds: audible, forced: forced) {
+        if !following, scheduler.shouldAttempt(now: now, phase: phase, silent: silent, audibleSeconds: audible, forced: forced) {
             lock.withLock { reidentifyRequested = false }
             scheduler.didAttempt(at: now)
-            let clip = state.track == nil ? options.clipSeconds : options.trackingClipSeconds
+            let clip = current.track == nil ? options.clipSeconds : options.trackingClipSeconds
             await recognize(clipSeconds: min(clip, audible), now: now)
             if forced { userReidentifyPending = false }
             publishIdentifying(silent: ring.isSilent())
@@ -366,7 +389,7 @@ public final class NowPlayingEngine: @unchecked Sendable {
 
         // Current lyric line
         let s = current
-        if let lyrics = s.lyrics, lyrics.isSynced, clock.running {
+        if let lyrics = s.lyrics, lyrics.isSynced, clock.running || s.followingPlayer {
             let idx = lyrics.lineIndex(at: clock.position() + s.lyricsOffset)
             if idx != s.lineIndex { update { $0.lineIndex = idx } }
         }
@@ -454,7 +477,67 @@ public final class NowPlayingEngine: @unchecked Sendable {
         }
     }
 
+    /// Follows the player while it plays (and while it stays paused in silence). Returns whether it leads.
+    private func followPlayer(now: Date, silent: Bool, state: NowPlaying) async -> Bool {
+        guard let player else { return false }
+        let p = player.snapshot(at: now)
+        if p.status != state.player {
+            Log.info("engine: \(player.label): \(p.status.rawValue)")
+            update { $0.player = p.status }
+        }
+        playerPausedSince = p.canLead && !p.isPlaying ? (playerPausedSince ?? now) : nil
+        let pausedLong = playerPausedSince.map { now.timeIntervalSince($0) > options.playerPauseHandover } ?? false
+        // Once paused, keep showing its song while the Mac is quiet. Something else playing for a while
+        // (another app, a video) goes back to Shazam.
+        let leads = p.canLead && (p.isPlaying || (state.followingPlayer && (silent || !pausedLong)))
+        guard leads, let song = p.song else {
+            if state.followingPlayer {
+                Log.info("engine: \(player.label) " + (p.canLead ? "is paused and something else plays" : "is gone")
+                         + "; recognising audio again")
+                update { $0.followingPlayer = false }
+                forgetTrack()
+            }
+            return false
+        }
+
+        let before = clock.position(at: now)
+        if let pos = p.position { clock.set(pos, at: now) } else { clock.set(0, at: now) }
+        if !p.isPlaying || p.position == nil { clock.pause(at: now) }
+
+        if state.track?.id != song.id {
+            switcher.reset()
+            misses = 0
+            resyncCandidate = nil
+            userReidentifyPending = false
+            let t = song.track
+            let prefs = prefs?[t.id] ?? TrackPrefs()
+            update {
+                $0.track = t; $0.lyrics = nil; $0.lineIndex = nil; $0.followingPlayer = true
+                $0.lyricsOffset = prefs.lyricsOffset; $0.isInstrumental = prefs.instrumental
+                $0.status = p.isPlaying ? .tracking : .paused; $0.audioLooksBlocked = false; $0.isIdentifying = false
+            }
+            history?.record(t)
+            Log.info(String(format: "engine: 🎵 %@ — %@ @ %.1fs from %@%@", t.title, t.artist, clock.position(at: now),
+                            player.label, t.duration.map { String(format: " (%.0fs long)", $0) } ?? ""))
+            await loadLyrics(for: t)
+        } else {
+            if let pos = p.position, p.isPlaying, abs(pos - before) > 1.5 {
+                Log.info(String(format: "engine: %@ moved to %.1fs", player.label, pos))
+            }
+            if (state.status == .tracking) != p.isPlaying || !state.followingPlayer {
+                Log.info(String(format: "engine: %@ %@ at %.1fs", player.label, p.isPlaying ? "playing" : "paused",
+                                clock.position(at: now)))
+            }
+            update {
+                $0.followingPlayer = true; $0.status = p.isPlaying ? .tracking : .paused
+                $0.audioLooksBlocked = false; $0.isIdentifying = false
+            }
+        }
+        return true
+    }
+
     private func publishIdentifying(silent: Bool) {
+        if current.followingPlayer { return }
         let identifying = !silent && (current.track == nil || switcher.isConfirming || userReidentifyPending)
         if identifying != current.isIdentifying { update { $0.isIdentifying = identifying } }
     }

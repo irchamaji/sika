@@ -12,6 +12,8 @@ public struct AppPaths: Sendable {
     public var history: URL { root.appendingPathComponent("history.json") }
     /// Drop your own .lrc files here ("Artist - Title.lrc" or "Title.lrc"); they win over online lyrics.
     public var localLyrics: URL { root.appendingPathComponent("Lyrics", isDirectory: true) }
+    /// Access token Pear Desktop gave Sika (readable only by the user).
+    public var pearDesktopToken: URL { root.appendingPathComponent("pear-desktop-token") }
 }
 
 enum JSONFile {

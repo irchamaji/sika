@@ -15,11 +15,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // Menu items that change
     private let songItem = NSMenuItem(title: "Not listening", action: nil, keyEquivalent: "")
-    private let lineItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    private let pronunciationLineItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let statusInfoItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let levelItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private var permissionItem: NSMenuItem!
+    /// Under the state lines; hidden with them, so a normal menu doesn't start with a line.
+    private let stateSeparator = NSMenuItem.separator()
     private let adjustItem = NSMenuItem(title: "Adjust Lyrics", action: nil, keyEquivalent: "")
     private let sourceItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private var earlierItem: NSMenuItem!
@@ -109,11 +109,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         menu.autoenablesItems = false
 
-        // Now playing
-        for i in [songItem, lineItem, pronunciationLineItem, statusInfoItem] { menu.addItem(info(i)) }
+        // State (the song and its lyrics are in the menu bar and the panel, not repeated here)
+        for i in [songItem, statusInfoItem] { menu.addItem(info(i)) }
         permissionItem = item("Allow System Audio Recording…", #selector(openPrivacy))
         menu.addItem(permissionItem)
-        menu.addItem(.separator())
+        menu.addItem(stateSeparator)
 
         // This song
         menu.addItem(item("Show All Lyrics…", #selector(showLyricsWindow), "l", mods: [.command, .shift]))
@@ -149,6 +149,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         listenItems[.microphone]?.toolTip = "Recognise music playing around you (café, office, TV)"
         listenItems[.both]?.toolTip = "What the Mac plays while it plays; the microphone when the Mac is quiet"
+        listenItems[.pearDesktop]?.toolTip = "Exact song and position from the Pear Desktop app (turn on its API Server "
+            + "plugin); Shazam on what the Mac plays when it isn't playing"
         menu.addItem(submenu("Listen To", listen))
         menu.addItem(.separator())
 
@@ -182,10 +184,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let engine {
             let s = engine.snapshot
             levelItem.title = String(format: "Audio level: %.0f dB%@", s.levelDB, s.levelDB <= -119 ? " (no signal)" : "")
-            if let t = s.track, s.status != .idle {
-                let pos = max(0, s.position)
-                songItem.title = "\(t.title) — \(t.artist)  ·  \(Int(pos) / 60):\(String(format: "%02d", Int(pos) % 60))"
-            }
         } else {
             levelItem.title = listeningPaused ? "Audio level: paused" : "Audio level: no signal"
         }
@@ -239,12 +237,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let mode = settings.listenMode
         engineMode = mode
         let source: AudioSource
+        var player: PlayerLink?
         switch mode {
         case .systemAudio: source = SystemAudioTap(onlyPID: pid)
         case .microphone: source = MicrophoneSource()
         case .both: source = FallbackAudioSource(primary: SystemAudioTap(onlyPID: pid), fallback: MicrophoneSource())
+        case .pearDesktop:
+            source = SystemAudioTap(onlyPID: pid)
+            player = PearDesktopLink(tokenFile: paths.pearDesktopToken)
         }
-        let engine = NowPlayingEngine.standard(paths: paths, source: source, options: options)
+        let engine = NowPlayingEngine.standard(paths: paths, source: source, player: player, options: options)
         engine.onChange = { [weak self] in self?.render($0) }
         do {
             try engine.start()
@@ -299,25 +301,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Rendering
 
     private func render(_ np: NowPlaying) {
-        if let track = np.track {
-            songItem.title = "\(track.title) — \(track.artist)"
-        } else {
-            songItem.title = listeningPaused ? "Listening paused"
-                : np.status == .idle ? "Not listening" : (np.isIdentifying ? "Identifying song…" : "Listening…")
-        }
+        // Only while no song is known: what Sika is doing.
+        songItem.title = listeningPaused ? "Listening paused"
+            : np.status == .idle ? "Not listening" : (np.isIdentifying ? "Identifying song…" : "Listening…")
+        songItem.isHidden = np.track != nil && !listeningPaused
         pauseItem.title = listeningPaused ? "Resume Listening" : "Pause Listening"
         reidentifyItem.isEnabled = !listeningPaused
-        lineItem.title = np.isInstrumental ? "♪ Instrumental" : np.currentLine.map { $0.text.isEmpty ? "♪" : $0.text } ?? ""
-        lineItem.isHidden = lineItem.title.isEmpty
-        let pron = np.isInstrumental ? nil : np.currentLine?.pronunciation
-        pronunciationLineItem.title = pron.map { "   \($0)" } ?? ""
-        pronunciationLineItem.isHidden = pron == nil
 
         // Only say something here when it isn't the normal "playing with synced lyrics" case.
         switch (np.status, np.audioLooksBlocked) {
+        case _ where Self.playerProblem(np.player) != nil && !(np.status == .tracking && !np.followingPlayer):
+            statusInfoItem.title = "⚠️ " + Self.playerProblem(np.player)!
+        case (.paused, _) where np.followingPlayer: statusInfoItem.title = "Paused in YouTube Music"
         case (_, true):
             statusInfoItem.title = np.input == .microphone ? "⚠️ Sika can’t hear the microphone" : "⚠️ Sika can’t hear your Mac"
         case (.paused, _): statusInfoItem.title = "Paused (silence)"
+        case (.searching, _) where np.player == .notRunning && !np.isIdentifying:
+            statusInfoItem.title = "Waiting for music (Pear Desktop isn’t running)"
         case (.searching, _):
             let via = settings.listenMode == .both ? (np.input == .microphone ? " (microphone)" : " (Mac audio)") : ""
             statusInfoItem.title = (np.isIdentifying ? "Identifying…" : "Waiting for music") + via
@@ -331,6 +331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusInfoItem.isHidden = statusInfoItem.title.isEmpty
         permissionItem.isHidden = !np.audioLooksBlocked
         permissionItem.title = np.input == .microphone ? "Allow Microphone Access…" : "Allow System Audio Recording…"
+        stateSeparator.isHidden = songItem.isHidden && statusInfoItem.isHidden && permissionItem.isHidden
 
         let hasTrack = np.track != nil
         adjustItem.title = np.lyricsOffset == 0 ? "Adjust Lyrics"
@@ -359,6 +360,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setAnimating(np.isIdentifying)
     }
 
+    /// Something the user must do in Pear Desktop before Sika can follow it.
+    static func playerProblem(_ status: PlayerLinkStatus?) -> String? {
+        switch status {
+        case .waitingForApproval: return "Click Allow in YouTube Music (Pear Desktop)"
+        case .denied: return "Pear Desktop denied access. Pause and resume listening to ask again"
+        case .needsRestart: return "Quit and reopen YouTube Music (Pear Desktop) once to get the song position"
+        default: return nil
+        }
+    }
+
     // MARK: Diagnostics
 
     /// App state + recent log for bug reports. Never includes audio.
@@ -369,7 +380,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Sika \(info?["CFBundleShortVersionString"] as? String ?? "dev") (\(info?["CFBundleVersion"] as? String ?? "-"))
         macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
         status: \(listeningPaused ? "paused by the user" : s.status.rawValue)\(s.isIdentifying ? " (identifying)" : "")\(s.audioLooksBlocked ? " — CAN'T HEAR THE \(s.input == .microphone ? "MICROPHONE" : "MAC")" : "")
-        listen to: \(settings.listenMode.rawValue), in use now: \(s.input == .microphone ? "microphone" : "system audio")
+        listen to: \(settings.listenMode.rawValue), in use now: \(s.followingPlayer ? "Pear Desktop" : s.input == .microphone ? "microphone" : "system audio")\(s.player.map { " (Pear Desktop: \($0.rawValue))" } ?? "")
         \(s.input.permissionName) permission: \(engine?.audioPermission.rawValue ?? "-")
         audio level: \(String(format: "%.0f", s.levelDB)) dBFS
         track: \(s.track.map { "\($0.title) — \($0.artist) [\($0.id)] isrc=\($0.isrc ?? "-")" } ?? "none")

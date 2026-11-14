@@ -1,6 +1,6 @@
 # Sika roadmap (later)
 
-Everything planned after the MVP (M0–M3 are done; see [mvp-plan.md](mvp-plan.md)). In section 1, 1.1–1.3, 1.5 and 1.7 are done and 1.4 and 1.6 are open; nothing in section 3 is started.
+Everything planned after the MVP (M0–M3 are done; see [mvp-plan.md](mvp-plan.md)). In section 1, 1.1–1.3, 1.5 and 1.7 are done and 1.4 and 1.6 are open; in section 3 only 3.19 (Pear Desktop) is done.
 Sizes are rough: **S** = an hour or two, **M** = a session, **L** = several sessions.
 
 ## 1. Fixes found in real use (do these first)
@@ -42,6 +42,7 @@ From the first day of real listening (2026-11-13, many hours of real songs).
 | 3.6 | **Translation under lines** | Apple's on-device Translation framework (macOS 15+), language packs, cached per line. Separate from pronunciation (which shows how it sounds); both can show. | M |
 | 3.7 | **Better pronunciation** | Known limits: Japanese verb endings split ("dashi ta" → "dashita"), rare kanji readings follow Apple's dictionary (紅蓮華 → "guren ka"), Korean double-consonant finals simplified (읽어, 없어). Join auxiliary verbs, add a small reading override table, handle the Korean cluster cases. | S–M |
 | 3.8 | **Contribute timings to LRCLIB** | When you fix a song's timing or pick lyrics, offer to publish the corrected synced lyrics to LRCLIB (its API takes publishes with a proof-of-work challenge). Never upload third-party lyrics as-is. | M |
+| 3.19 | **Follow more music apps** | ✅ Pear Desktop (YouTube Music) since build 9: `PlayerLink` gives the song and exact position, no Shazam while it plays. Next: Spotify and Apple Music report `player position` through AppleScript (Automation permission), a `PlayerLink` each. | S per app |
 
 ### Sharing and other uses
 

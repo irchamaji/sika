@@ -33,16 +33,21 @@ final class AppSettings: ObservableObject {
         case microphone
         /// Both: what the Mac plays while it plays, otherwise the microphone.
         case both
+        /// Pear Desktop (YouTube Music app) says the song and its exact position while it plays;
+        /// otherwise what the Mac plays, through Shazam.
+        case pearDesktop
         var id: String { rawValue }
         var label: String {
             ["systemAudio": "What the Mac plays", "microphone": "The microphone",
-             "both": "The Mac, else the microphone"][rawValue]!
+             "both": "The Mac, else the microphone",
+             "pearDesktop": "YouTube Music app (Pear Desktop), else the Mac"][rawValue]!
         }
         var menuTitle: String {
             ["systemAudio": "Mac Audio", "microphone": "Microphone",
-             "both": "Mac Audio, Then Microphone"][rawValue]!
+             "both": "Mac Audio, Then Microphone",
+             "pearDesktop": "YouTube Music App (Pear Desktop), Then Mac Audio"][rawValue]!
         }
-        var usesMicrophone: Bool { self != .systemAudio }
+        var usesMicrophone: Bool { self == .microphone || self == .both }
     }
 
     // MARK: Menu bar
