@@ -25,6 +25,14 @@ public sealed record Lyrics
 
     [JsonIgnore] public bool IsSynced => Lines.Count > 0;
 
+    /// <summary><see cref="Duration"/> when it can be right: LRCLIB entries sometimes carry a bogus length (3 s, 4 s)
+    /// that would make the song "end" at once and loop recognitions. Not shorter than the last timed line, and at least 30 s.</summary>
+    [JsonIgnore]
+    public double? TrustedDuration =>
+        Duration is { } d && d >= MinTrustedDuration && (Lines.Count == 0 || d >= Lines[^1].Time) ? d : null;
+
+    public const double MinTrustedDuration = 30;
+
     /// <summary>Index of the line being sung at time <paramref name="t"/> (null before the first line).</summary>
     public int? LineIndex(double t)
     {

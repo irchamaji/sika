@@ -29,6 +29,16 @@ public struct Lyrics: Sendable, Equatable, Codable {
 
     public var isSynced: Bool { !lines.isEmpty }
 
+    /// `duration` when it can be right: LRCLIB entries sometimes carry a bogus length (3 s, 4 s) that would make
+    /// the song "end" at once and loop recognitions. Not shorter than the last timed line, and at least 30 s.
+    public var trustedDuration: Double? {
+        guard let d = duration, d >= Self.minTrustedDuration else { return nil }
+        if let last = lines.last, d < last.time { return nil }
+        return d
+    }
+
+    public static let minTrustedDuration: Double = 30
+
     /// Index of the line being sung at time `t` (nil before the first line).
     public func lineIndex(at t: Double) -> Int? {
         guard let first = lines.first, t >= first.time else { return nil }

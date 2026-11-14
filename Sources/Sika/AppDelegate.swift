@@ -31,6 +31,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var panelToggle: NSMenuItem!
     private var pronunciationToggle: NSMenuItem!
     private var listenItems: [AppSettings.ListenMode: NSMenuItem] = [:]
+    private var pauseItem: NSMenuItem!
+    private var reidentifyItem: NSMenuItem!
+    /// The user paused listening: no engine runs, nothing is captured or sent. Not saved; Sika listens again at launch.
+    private var listeningPaused = false
     /// The mode the running (or last attempted) engine was started with.
     private var engineMode: AppSettings.ListenMode?
     private let historyMenu = NSMenu()
@@ -113,7 +117,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // This song
         menu.addItem(item("Show All Lyrics…", #selector(showLyricsWindow), "l", mods: [.command, .shift]))
-        menu.addItem(item("Re-identify Song", #selector(reidentify), "r"))
+        reidentifyItem = item("Re-identify Song", #selector(reidentify), "r")
+        menu.addItem(reidentifyItem)
         earlierItem = item("Lyrics Earlier (+0.25 s)", #selector(lyricsEarlier), "]")
         laterItem = item("Lyrics Later (−0.25 s)", #selector(lyricsLater), "[")
         resetOffsetItem = item("Reset Timing", #selector(resetOffset), "0")
@@ -132,6 +137,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
 
         // Listen to…
+        pauseItem = item("Pause Listening", #selector(togglePauseListening))
+        pauseItem.toolTip = "Stop capturing audio, e.g. during a call. Nothing is sent to Shazam while paused."
+        menu.addItem(pauseItem)
         var listen: [NSMenuItem] = []
         for mode in AppSettings.ListenMode.allCases {
             let i = item(mode.menuTitle, #selector(chooseListenMode(_:)))
@@ -170,16 +178,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Refresh the live bits (level, position, history) every time the menu opens.
     func menuNeedsUpdate(_ menu: NSMenu) {
-        guard menu === statusItem.menu, let engine else { return }
-        let s = engine.snapshot
-        levelItem.title = String(format: "Audio level: %.0f dB%@", s.levelDB, s.levelDB <= -119 ? " (no signal)" : "")
-        if let t = s.track, s.status != .idle {
-            let pos = max(0, s.position)
-            songItem.title = "\(t.title) — \(t.artist)  ·  \(Int(pos) / 60):\(String(format: "%02d", Int(pos) % 60))"
+        guard menu === statusItem.menu else { return }
+        if let engine {
+            let s = engine.snapshot
+            levelItem.title = String(format: "Audio level: %.0f dB%@", s.levelDB, s.levelDB <= -119 ? " (no signal)" : "")
+            if let t = s.track, s.status != .idle {
+                let pos = max(0, s.position)
+                songItem.title = "\(t.title) — \(t.artist)  ·  \(Int(pos) / 60):\(String(format: "%02d", Int(pos) % 60))"
+            }
+        } else {
+            levelItem.title = listeningPaused ? "Audio level: paused" : "Audio level: no signal"
         }
 
         historyMenu.removeAllItems()
-        let entries = engine.history?.all.prefix(15) ?? []
+        let entries = (engine?.history ?? HistoryStore(paths: paths)).all.prefix(15)
         if entries.isEmpty {
             let none = NSMenuItem(title: "Nothing yet", action: nil, keyEquivalent: "")
             none.isEnabled = false
@@ -246,6 +258,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Switch between system audio and the microphone: a new engine on the new source.
     private func restartEngine() {
+        stopEngine()
+        Log.info("app: listen to \(settings.listenMode.rawValue) now")
+        startEngine()
+    }
+
+    /// Stops capture completely (tap / microphone closed).
+    private func stopEngine() {
         if let old = engine {
             old.onChange = nil
             old.stop()
@@ -253,12 +272,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // Tearing down the system-audio tap can block inside CoreAudio: not on the main thread.
             DispatchQueue.global(qos: .utility).async { old.stop(stopAudio: true) }
         }
-        Log.info("app: listen to \(settings.listenMode.rawValue) now")
-        startEngine()
+    }
+
+    @objc private func togglePauseListening() {
+        listeningPaused.toggle()
+        if listeningPaused {
+            stopEngine()
+            Log.info("app: listening paused by the user")
+            render(NowPlaying())
+        } else {
+            Log.info("app: listening resumed by the user")
+            startEngine()
+        }
     }
 
     private func settingsChanged() {
-        if engineMode != nil, engineMode != settings.listenMode { restartEngine() }
+        // While paused the new mode just waits for Resume.
+        if !listeningPaused, engineMode != nil, engineMode != settings.listenMode { restartEngine() }
         engine?.setTrackingInterval(settings.recognitionInterval)
         panel.applySettings()
         syncToggles()
@@ -272,8 +302,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let track = np.track {
             songItem.title = "\(track.title) — \(track.artist)"
         } else {
-            songItem.title = np.status == .idle ? "Not listening" : (np.isIdentifying ? "Identifying song…" : "Listening…")
+            songItem.title = listeningPaused ? "Listening paused"
+                : np.status == .idle ? "Not listening" : (np.isIdentifying ? "Identifying song…" : "Listening…")
         }
+        pauseItem.title = listeningPaused ? "Resume Listening" : "Pause Listening"
+        reidentifyItem.isEnabled = !listeningPaused
         lineItem.title = np.isInstrumental ? "♪ Instrumental" : np.currentLine.map { $0.text.isEmpty ? "♪" : $0.text } ?? ""
         lineItem.isHidden = lineItem.title.isEmpty
         let pron = np.isInstrumental ? nil : np.currentLine?.pronunciation
@@ -293,7 +326,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if np.isInstrumental { statusInfoItem.title = "" }
             else if let l = np.lyrics { statusInfoItem.title = l.isSynced ? "" : "No synced lyrics for this song" }
             else { statusInfoItem.title = "No lyrics found" }
-        case (.idle, _): statusInfoItem.title = ""
+        case (.idle, _): statusInfoItem.title = listeningPaused ? "Nothing is captured or sent to Shazam" : ""
         }
         statusInfoItem.isHidden = statusInfoItem.title.isEmpty
         permissionItem.isHidden = !np.audioLooksBlocked
@@ -335,7 +368,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var out = """
         Sika \(info?["CFBundleShortVersionString"] as? String ?? "dev") (\(info?["CFBundleVersion"] as? String ?? "-"))
         macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
-        status: \(s.status.rawValue)\(s.isIdentifying ? " (identifying)" : "")\(s.audioLooksBlocked ? " — CAN'T HEAR THE \(s.input == .microphone ? "MICROPHONE" : "MAC")" : "")
+        status: \(listeningPaused ? "paused by the user" : s.status.rawValue)\(s.isIdentifying ? " (identifying)" : "")\(s.audioLooksBlocked ? " — CAN'T HEAR THE \(s.input == .microphone ? "MICROPHONE" : "MAC")" : "")
         listen to: \(settings.listenMode.rawValue), in use now: \(s.input == .microphone ? "microphone" : "system audio")
         \(s.input.permissionName) permission: \(engine?.audioPermission.rawValue ?? "-")
         audio level: \(String(format: "%.0f", s.levelDB)) dBFS
@@ -381,7 +414,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             animationTimer?.invalidate()
             animationTimer = nil
-            statusItem.button?.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: "Sika")
+            statusItem.button?.image = listeningPaused
+                ? NSImage(systemSymbolName: "music.note.slash", accessibilityDescription: "Sika: listening paused")
+                : NSImage(systemSymbolName: "music.note", accessibilityDescription: "Sika")
         }
     }
 

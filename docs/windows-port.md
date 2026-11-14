@@ -178,5 +178,7 @@ W0 results so far (2026-11-13, Windows 11 Pro 26200, PC display languages id / e
 - Japanese language feature: installing it from Settings was very slow on this PC; skipped for now.
 - Listen to the microphone (added 2026-11-14, `WasapiMicrophoneSource`, and `FallbackAudioSource` for "the PC, else the microphone"): compiles and the engine tests pass on the Mac; **not yet run on the PC**. Check there: `sika-cli listen --mic --seconds 60` with a song playing from a phone, then `--both` (pause the PC → the phone's song after ~3 s; play on the PC → back at once); tray → Listen To switches source live; with Settings → Privacy & security → Microphone → "Let desktop apps access your microphone" off, the panel says "Sika can’t hear the microphone" and its button opens that page; changing the default recording device mid-song re-opens capture.
 
+- Bogus LRCLIB lengths (2026-11-14, `Lyrics.TrustedDuration`, mirrors the Mac): engine tests pass on the Mac. **Pause Listening is Mac only so far**: the tray needs the same item above Listen To (stop capture, "Resume Listening", paused icon).
+
 Known risks to watch in W0: the accent-policy blur (undocumented API) with rounded corners; WPF's Fluent theme (experimental) look; `JapanesePhoneticAnalyzer` long-input limit; muted output behaviour per driver.
 

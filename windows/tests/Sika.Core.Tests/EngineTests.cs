@@ -98,13 +98,42 @@ public class EngineTests
     {
         var o = Fast();
         o.TrackEndGrace = 1;
-        var (engine, src) = Make(new ScriptedRecognizer(ScriptedRecognizer.Match(Track("A")), ScriptedRecognizer.NoMatch),
-                                 new StaticLyrics(14), options: o);
+        var (engine, src) = Make(new ScriptedRecognizer(ScriptedRecognizer.Match(Track("A", offset: 40)), ScriptedRecognizer.NoMatch),
+                                 new StaticLyrics(34), options: o);
         engine.Start();
-        src.Push(Melody(5));                     // position ≈ 15 > 14 + 1 after ~1 s
+        src.Push(Melody(5));                     // position ≈ 45 > 34 + 1
         Assert.True(await WaitUntil(3, () => engine.Snapshot.Track?.Id == "A"));
         Assert.True(await WaitUntil(3, () => engine.Snapshot.Track is null && engine.Snapshot.Status == PlaybackStatus.Searching));
         engine.Stop();
+    }
+
+    /// LRCLIB said 3 s for a 3½-minute song: the song "ended" at once and recognitions looped (Shazam 429).
+    [Fact]
+    public async Task IgnoresBogusLyricsDuration()
+    {
+        var o = Fast();
+        o.TrackEndGrace = 1;
+        o.DropAfterMisses = 1000;
+        var (engine, src) = Make(new ScriptedRecognizer(ScriptedRecognizer.Match(Track("A", offset: 20)), ScriptedRecognizer.NoMatch),
+                                 new StaticLyrics(3), options: o);
+        engine.Start();
+        src.Push(Melody(5));
+        Assert.True(await WaitUntil(3, () => engine.Snapshot.Track?.Id == "A"));
+        await Task.Delay(1000);
+        Assert.Equal("A", engine.Snapshot.Track?.Id);   // still the same song, not forgotten
+        engine.Stop();
+    }
+
+    [Fact]
+    public void TrustedDuration()
+    {
+        var lines = LrcParser.Parse("[00:10]a\n[03:34]b");
+        Assert.Null(new Lyrics.Lyrics("", lines, null, duration: 3).TrustedDuration);
+        Assert.Null(new Lyrics.Lyrics("", lines, null, duration: 200).TrustedDuration);   // before the last line
+        Assert.Equal(220, new Lyrics.Lyrics("", lines, null, duration: 220).TrustedDuration);
+        Assert.Null(new Lyrics.Lyrics("", [], "x", duration: 12).TrustedDuration);
+        Assert.Equal(180, new Lyrics.Lyrics("", [], "x", duration: 180).TrustedDuration);
+        Assert.Null(new Lyrics.Lyrics("", lines, null).TrustedDuration);
     }
 
     [Fact]

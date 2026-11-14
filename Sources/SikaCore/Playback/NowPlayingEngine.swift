@@ -335,7 +335,7 @@ public final class NowPlayingEngine: @unchecked Sendable {
         wasSilent = silent
 
         // Song over? (position well past the length the lyrics were timed for)
-        if let track = state.track, clock.running, let d = state.lyrics?.duration, d > 0,
+        if let track = state.track, clock.running, let d = state.lyrics?.trustedDuration,
            clock.position() > d + options.trackEndGrace {
             Log.info(String(format: "engine: %@ should have ended (%.0fs > %.0fs); searching", track.title, clock.position(), d))
             forgetTrack()
@@ -445,7 +445,7 @@ public final class NowPlayingEngine: @unchecked Sendable {
             Log.info("engine: no match (\(misses) in a row)" +
                      (retryAfter.map { String(format: ", service asks to wait %.0fs", $0) } ?? ""))
             guard state.track != nil else { return }
-            if misses >= options.dropAfterMisses, state.lyrics?.duration == nil {
+            if misses >= options.dropAfterMisses, state.lyrics?.trustedDuration == nil {
                 Log.info("engine: no matches for a while; forgetting \(state.track!.title)")
                 forgetTrack()
             } else if misses >= options.uncertainAfterMisses, state.status == .tracking {

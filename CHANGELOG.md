@@ -15,6 +15,24 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+## [0.5.1+7] - 2026-11-14
+
+### Added
+- **Pause Listening** (Mac): menu → Pause Listening, above Listen To, stops
+  capture completely, so nothing is fingerprinted or sent to Shazam (e.g.
+  during a call). The menu item then reads "Resume Listening", the icon turns
+  into a crossed-out note, and the menu says "Listening paused". Choosing
+  another Listen To mode while paused takes effect on Resume. Not remembered
+  across launches: Sika always starts listening.
+
+### Fixed
+- **Recognition loop on songs with a bogus LRCLIB length** (Mac and Windows):
+  some LRCLIB entries say a song lasts 3 or 4 seconds (Senja Sudut Kota, Kami
+  Belum Tentu). Sika took the song as finished right after finding it, found
+  it again, and repeated that about twice a second: the lyrics and
+  "Identifying…" flickered, and Shazam answered 429 Too Many Requests. A length
+  shorter than 30 s or than the last timed line is now ignored.
+
 ## [0.5.0+6] - 2026-11-14
 
 ### Added

@@ -339,13 +339,38 @@ struct StaticLyrics: LyricsProvider {
     @Test func forgetsSongPastLyricsDuration() async throws {
         var opts = fastOptions()
         opts.trackEndGrace = 1
-        let (engine, src) = makeEngine(ScriptedRecognizer([.match(track("A")), .noMatch]),
-                                       lyrics: StaticLyrics(duration: 14), options: opts)
+        let (engine, src) = makeEngine(ScriptedRecognizer([.match(track("A", offset: 40)), .noMatch]),
+                                       lyrics: StaticLyrics(duration: 34), options: opts)
         try engine.start()
-        src.push(melody(seconds: 5))                     // position ≈ 15 > 14 + 1 after ~1 s
+        src.push(melody(seconds: 5))                     // position ≈ 45 > 34 + 1
         #expect(await waitUntil(3) { engine.snapshot.track?.id == "A" })
         #expect(await waitUntil(3) { engine.snapshot.track == nil && engine.snapshot.status == .searching })
         engine.stop()
+    }
+
+    /// LRCLIB said 3 s for a 3½-minute song: the song "ended" at once and recognitions looped (Shazam 429).
+    @Test func ignoresBogusLyricsDuration() async throws {
+        var opts = fastOptions()
+        opts.trackEndGrace = 1
+        opts.dropAfterMisses = 1000
+        let (engine, src) = makeEngine(ScriptedRecognizer([.match(track("A", offset: 20)), .noMatch]),
+                                       lyrics: StaticLyrics(duration: 3), options: opts)
+        try engine.start()
+        src.push(melody(seconds: 5))
+        #expect(await waitUntil(3) { engine.snapshot.track?.id == "A" })
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        #expect(engine.snapshot.track?.id == "A")        // still the same song, not forgotten
+        engine.stop()
+    }
+
+    @Test func trustedDuration() {
+        let lines = LRCParser.parse("[00:10]a\n[03:34]b")
+        #expect(Lyrics(source: "", lines: lines, plain: nil, duration: 3).trustedDuration == nil)
+        #expect(Lyrics(source: "", lines: lines, plain: nil, duration: 200).trustedDuration == nil)   // before the last line
+        #expect(Lyrics(source: "", lines: lines, plain: nil, duration: 220).trustedDuration == 220)
+        #expect(Lyrics(source: "", lines: [], plain: "x", duration: 12).trustedDuration == nil)
+        #expect(Lyrics(source: "", lines: [], plain: "x", duration: 180).trustedDuration == 180)
+        #expect(Lyrics(source: "", lines: lines, plain: nil).trustedDuration == nil)
     }
 
     @Test func backsOffAfterErrors() async throws {

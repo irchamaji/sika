@@ -334,7 +334,7 @@ public sealed class NowPlayingEngine
         _wasSilent = paused;
 
         // Song over? (position well past the length the lyrics were timed for)
-        if (state.Track is { } t0 && _clock.Running && state.Lyrics?.Duration is { } d && d > 0
+        if (state.Track is { } t0 && _clock.Running && state.Lyrics?.TrustedDuration is { } d
             && _clock.Position() > d + Settings.TrackEndGrace)
         {
             Log.Info($"engine: {t0.Title} should have ended ({_clock.Position():0}s > {d:0}s); searching");
@@ -474,7 +474,7 @@ public sealed class NowPlayingEngine
                 Log.Info($"engine: no match ({_misses} in a row)" +
                          (nm.RetryAfter is { } r ? $", service asks to wait {r:0}s" : ""));
                 if (state.Track is null) return;
-                if (_misses >= Settings.DropAfterMisses && state.Lyrics?.Duration is null)
+                if (_misses >= Settings.DropAfterMisses && state.Lyrics?.TrustedDuration is null)
                 {
                     Log.Info($"engine: no matches for a while; forgetting {state.Track.Title}");
                     ForgetTrack();
