@@ -163,7 +163,7 @@ private struct PanelTab: View {
                 Section("Behaviour") {
                     Toggle("Show the lyrics panel", isOn: $settings.panelVisible)
                     Toggle("Show the next line", isOn: $settings.panelShowNextLine)
-                    Toggle("Show pronunciation under Japanese / Korean / Chinese lines", isOn: $settings.panelShowPronunciation)
+                    Toggle("Show pronunciation for Japanese / Korean / Chinese lines", isOn: $settings.panelShowPronunciation)
                     Toggle("Show controls when the pointer is over the panel", isOn: $settings.panelShowControls)
                     Toggle("Hide when music pauses", isOn: $settings.panelHideWhenPaused)
                     Toggle("Click-through (the panel ignores the mouse)", isOn: $settings.panelClickThrough)

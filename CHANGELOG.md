@@ -15,6 +15,17 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+## [0.6.0+8] - 2026-11-14
+
+### Changed
+- **Pronunciation layout in the lyrics panel** (Mac and Windows): Japanese,
+  Korean and Chinese lines now read as the pronunciation, large and in the
+  text colour, with the original script small above it (in the secondary
+  colour). The next line shows its pronunciation too, laid out the same way,
+  instead of the script alone. The Settings toggle now reads "Show
+  pronunciation for Japanese / Korean / Chinese lines". The Windows panel was
+  compiled on the Mac but not yet checked on the PC.
+
 ## [0.5.1+7] - 2026-11-14
 
 ### Added

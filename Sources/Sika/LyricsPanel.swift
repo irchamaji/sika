@@ -382,6 +382,9 @@ struct PanelBackgroundView: View {
 /// Karaoke-style scrolling: each line keeps its identity (its index in the song) while its role
 /// changes, so on a line change the next line slides up and grows into the current slot, the old
 /// line slides up and fades out, and a new next line fades in from below.
+///
+/// A line with a pronunciation (romanised Japanese / Korean / Chinese) reads as the pronunciation,
+/// large, with the original script small above it, on every line (current and next alike).
 struct ScrollingLyricsView: View {
     let lines: [PanelLine]
     @ObservedObject var settings: AppSettings
@@ -389,16 +392,26 @@ struct ScrollingLyricsView: View {
     private var size: CGFloat { CGFloat(settings.panelFontSize) }
     /// Next/previous lines are drawn at full size and scaled down, so the size change animates smoothly.
     private let smallScale: CGFloat = 0.6
-    private var hasPronunciation: Bool { lines.first { $0.role == .current }?.pronunciation != nil }
-    // Vertical layout (all relative to the current line's centre):
-    private var currentHalf: CGFloat { size * 0.62 }                      // half a full-size line
-    private var pronunciationBlock: CGFloat { hasPronunciation ? size * 0.85 : 0 }
+    // Vertical layout (all relative to the current line's centre), in full-size points:
+    private var mainHeight: CGFloat { size * 1.24 }                      // one full-size line
+    private var scriptScale: CGFloat { 0.6 }                             // original script above a pronunciation
+    private var scriptHeight: CGFloat { size * scriptScale * 1.24 }
+    private var scriptGap: CGFloat { size * 0.04 }
     private var gap: CGFloat { size * 0.28 }
-    private var nextHalf: CGFloat { size * 0.62 * smallScale }
-    private var nextOffset: CGFloat { currentHalf + pronunciationBlock + gap + nextHalf }
-    private var previousOffset: CGFloat { -(currentHalf + gap + nextHalf) }
+
+    /// Half the full-size height of a line's block (script + pronunciation, or just the line).
+    private func half(_ line: PanelLine) -> CGFloat {
+        (line.pronunciation == nil ? mainHeight : scriptHeight + scriptGap + mainHeight) / 2
+    }
+    private var current: PanelLine? { lines.first { $0.role == .current } }
+    private var next: PanelLine? { lines.first { $0.role == .next } }
+    private var currentHalf: CGFloat { current.map(half) ?? mainHeight / 2 }
+    private var nextOffset: CGFloat { currentHalf + gap + (next.map(half) ?? mainHeight / 2) * smallScale }
     private var anchor: UnitPoint {
         switch settings.panelAlignment { case .leading: .leading; case .center: .center; case .trailing: .trailing }
+    }
+    private var horizontal: Alignment {
+        Alignment(horizontal: settings.panelAlignment.horizontal, vertical: .center)
     }
 
     var body: some View {
@@ -407,26 +420,26 @@ struct ScrollingLyricsView: View {
                 lineView(line)
                     .scaleEffect(line.role == .current ? 1 : smallScale, anchor: anchor)
                     .opacity(opacity(line.role))
-                    .offset(y: offset(line.role))
+                    .offset(y: offset(line))
                     .transition(.asymmetric(
                         insertion: .opacity.combined(with: .offset(y: nextOffset * 0.6)),   // new next line rises in
                         removal: .opacity.combined(with: .offset(y: -nextOffset * 0.6))))   // old line drifts away
             }
         }
-        // Centre the visible block (current line [+ pronunciation] [+ next line]) in the panel.
+        // Centre the visible block (current line [+ next line]) in the panel.
         .offset(y: -centreShift)
         .frame(maxWidth: .infinity)
     }
 
-    /// Half the distance between the top of the current line and the bottom of the lowest visible thing.
+    /// Midpoint between the top of the current line and the bottom of the lowest visible line.
     private var centreShift: CGFloat {
-        let bottom = lines.contains { $0.role == .next } ? nextOffset + nextHalf : currentHalf + pronunciationBlock
+        let bottom = next.map { nextOffset + half($0) * smallScale } ?? currentHalf
         return (bottom - currentHalf) / 2
     }
 
-    private func offset(_ role: PanelLine.Role) -> CGFloat {
-        switch role {
-        case .previous: return previousOffset
+    private func offset(_ line: PanelLine) -> CGFloat {
+        switch line.role {
+        case .previous: return -(currentHalf + gap + half(line) * smallScale)
         case .current: return 0
         case .next: return nextOffset
         }
@@ -440,25 +453,32 @@ struct ScrollingLyricsView: View {
         }
     }
 
-    private func lineView(_ line: PanelLine) -> some View {
-        Text(line.text)
-            .font(.system(size: size, weight: settings.panelBold ? .bold : .medium, design: settings.panelFontDesign.design))
-            .foregroundStyle(line.role == .current ? settings.panelTextColor : settings.panelSecondaryColor)
-            .lineLimit(1)
-            .minimumScaleFactor(0.45)
-            .frame(maxWidth: .infinity, alignment: Alignment(horizontal: settings.panelAlignment.horizontal, vertical: .center))
-            // Pronunciation hangs under the line without affecting its layout, and only shows when current.
-            .overlay(alignment: Alignment(horizontal: settings.panelAlignment.horizontal, vertical: .bottom)) {
-                if let p = line.pronunciation {
-                    Text(p)
-                        .font(.system(size: size * 0.55, weight: .medium, design: settings.panelFontDesign.design))
-                        .foregroundStyle(settings.panelSecondaryColor)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                        .offset(y: size * 0.78)
-                        .opacity(line.role == .current ? 1 : 0)
-                }
+    @ViewBuilder private func lineView(_ line: PanelLine) -> some View {
+        let design = settings.panelFontDesign.design
+        let main = line.role == .current ? settings.panelTextColor : settings.panelSecondaryColor
+        if let p = line.pronunciation {
+            VStack(alignment: settings.panelAlignment.horizontal, spacing: scriptGap) {
+                Text(line.text)
+                    .font(.system(size: size * scriptScale, weight: .medium, design: design))
+                    .foregroundStyle(settings.panelSecondaryColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .frame(maxWidth: .infinity, minHeight: scriptHeight, maxHeight: scriptHeight, alignment: horizontal)
+                Text(p)
+                    .font(.system(size: size, weight: settings.panelBold ? .bold : .medium, design: design))
+                    .foregroundStyle(main)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.45)
+                    .frame(maxWidth: .infinity, minHeight: mainHeight, maxHeight: mainHeight, alignment: horizontal)
             }
+        } else {
+            Text(line.text)
+                .font(.system(size: size, weight: settings.panelBold ? .bold : .medium, design: design))
+                .foregroundStyle(main)
+                .lineLimit(1)
+                .minimumScaleFactor(0.45)
+                .frame(maxWidth: .infinity, minHeight: mainHeight, maxHeight: mainHeight, alignment: horizontal)
+        }
     }
 }
 

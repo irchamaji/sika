@@ -296,10 +296,17 @@ public sealed class LyricsPanelView : Grid
 /// Karaoke-style scrolling (the Mac's ScrollingLyricsView): each line keeps its identity (its index in the song)
 /// while its role changes, so on a line change the next line slides up and grows into the current slot, the old
 /// line slides up and fades out, and a new next line fades in from below.
+/// A line with a pronunciation (romanised Japanese / Korean / Chinese) reads as the pronunciation, large, with the
+/// original script small above it, on every line (current and next alike).
 /// </summary>
 internal sealed class ScrollingLyricsView : Grid
 {
     private const double SmallScale = 0.6;
+    /// <summary>Original script above a pronunciation, relative to the font size.</summary>
+    internal const double ScriptScale = 0.6;
+    /// <summary>Line height relative to font size (fixed, so the layout maths matches what is drawn).</summary>
+    internal const double LineHeight = 1.24;
+    internal const double ScriptGap = 0.04;
     private static readonly Duration Move = new(TimeSpan.FromMilliseconds(500));
     private readonly AppSettings _settings;
     private readonly Dictionary<int, LineElement> _items = new();
@@ -312,23 +319,26 @@ internal sealed class ScrollingLyricsView : Grid
 
     private double Size => _settings.PanelFontSize;
 
+    /// <summary>Half the full-size height of a line's block (script + pronunciation, or just the line).</summary>
+    private double Half(PanelLine? line) => (line?.Pronunciation is null
+        ? Size * LineHeight
+        : Size * ScriptScale * LineHeight + Size * ScriptGap + Size * LineHeight) / 2;
+
     public void Update(IReadOnlyList<PanelLine> lines, bool animate)
     {
-        var hasPronunciation = lines.FirstOrDefault(l => l.Role == PanelLine.LineRole.Current)?.Pronunciation is not null;
+        var current = lines.FirstOrDefault(l => l.Role == PanelLine.LineRole.Current);
+        var next = lines.FirstOrDefault(l => l.Role == PanelLine.LineRole.Next);
         // Vertical layout, relative to the current line's centre:
-        var currentHalf = Size * 0.62;
-        var pronunciationBlock = hasPronunciation ? Size * 0.85 : 0;
+        var currentHalf = Half(current);
         var gap = Size * 0.28;
-        var nextHalf = Size * 0.62 * SmallScale;
-        var nextOffset = currentHalf + pronunciationBlock + gap + nextHalf;
-        var previousOffset = -(currentHalf + gap + nextHalf);
-        // Centre the visible block (current line [+ pronunciation] [+ next line]) in the panel.
-        var bottom = lines.Any(l => l.Role == PanelLine.LineRole.Next) ? nextOffset + nextHalf : currentHalf + pronunciationBlock;
+        var nextOffset = currentHalf + gap + Half(next) * SmallScale;
+        // Centre the visible block (current line [+ next line]) in the panel.
+        var bottom = next is not null ? nextOffset + Half(next) * SmallScale : currentHalf;
         var centreShift = (bottom - currentHalf) / 2;
 
-        double Offset(PanelLine.LineRole r) => (r switch
+        double Offset(PanelLine l) => (l.Role switch
         {
-            PanelLine.LineRole.Previous => previousOffset,
+            PanelLine.LineRole.Previous => -(currentHalf + gap + Half(l) * SmallScale),
             PanelLine.LineRole.Next => nextOffset,
             _ => 0,
         }) - centreShift;
@@ -338,13 +348,13 @@ internal sealed class ScrollingLyricsView : Grid
         {
             _items.Remove(id);
             if (!animate) { Children.Remove(gone); continue; }
-            gone.AnimateTo(gone.CurrentY - nextOffset * 0.6, gone.CurrentScale, 0, 0, Move, () => Children.Remove(gone));   // old line drifts away
+            gone.AnimateTo(gone.CurrentY - nextOffset * 0.6, gone.CurrentScale, 0, Move, () => Children.Remove(gone));   // old line drifts away
         }
 
         foreach (var line in lines)
         {
             var isCurrent = line.Role == PanelLine.LineRole.Current;
-            var targetY = Offset(line.Role);
+            var targetY = Offset(line);
             var scale = isCurrent ? 1 : SmallScale;
             var opacity = line.Role switch { PanelLine.LineRole.Previous => 0.0, PanelLine.LineRole.Current => 1.0, _ => 0.75 };
             if (!_items.TryGetValue(line.Id, out var el))
@@ -352,20 +362,20 @@ internal sealed class ScrollingLyricsView : Grid
                 el = new LineElement(_settings, line);
                 _items[line.Id] = el;
                 Children.Add(el);
-                el.Place(animate ? targetY + nextOffset * 0.6 : targetY, scale, animate ? 0 : opacity, isCurrent ? 1 : 0);   // new next line rises in
+                el.Place(animate ? targetY + nextOffset * 0.6 : targetY, scale, animate ? 0 : opacity);   // new next line rises in
             }
             el.SetLine(line);
-            el.AnimateTo(targetY, scale, opacity, isCurrent ? 1 : 0, animate ? Move : new Duration(TimeSpan.Zero), null);
+            el.AnimateTo(targetY, scale, opacity, animate ? Move : new Duration(TimeSpan.Zero), null);
         }
     }
 
-    /// <summary>One lyric line with its pronunciation hanging underneath.</summary>
-    private sealed class LineElement : Grid
+    /// <summary>One lyric line; with a pronunciation, the original script small on top and the pronunciation large below.</summary>
+    private sealed class LineElement : StackPanel
     {
         private readonly AppSettings _settings;
-        private readonly TextBlock _text;
-        private readonly TextBlock _pron;
-        private readonly Viewbox _pronBox;
+        private readonly TextBlock _main;
+        private readonly TextBlock? _script;
+        private readonly bool _hasPronunciation;
         private readonly ScaleTransform _scale = new(1, 1);
         private readonly TranslateTransform _move = new();
         public double CurrentY => _move.Y;
@@ -374,6 +384,7 @@ internal sealed class ScrollingLyricsView : Grid
         public LineElement(AppSettings settings, PanelLine line)
         {
             _settings = settings;
+            _hasPronunciation = line.Pronunciation is not null;
             var size = settings.PanelFontSize;
             var align = settings.PanelAlignment switch
             {
@@ -386,44 +397,45 @@ internal sealed class ScrollingLyricsView : Grid
             RenderTransformOrigin = new Point(settings.PanelAlignment switch { PanelAlignment.Leading => 0, PanelAlignment.Trailing => 1, _ => 0.5 }, 0.5);
             RenderTransform = new TransformGroup { Children = { _scale, _move } };
 
-            _text = new TextBlock
+            if (_hasPronunciation)
             {
-                FontFamily = settings.FontFamily, FontSize = size,
-                FontWeight = settings.PanelBold ? FontWeights.Bold : FontWeights.Medium, TextWrapping = TextWrapping.NoWrap,
-            };
-            // Long lines shrink to fit (like SwiftUI's minimumScaleFactor), never grow.
-            Children.Add(new Viewbox { Child = _text, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = align });
-            _pron = new TextBlock
-            {
-                FontFamily = settings.FontFamily, FontSize = size * 0.55, FontWeight = FontWeights.Medium,
-                Foreground = new SolidColorBrush(settings.SecondaryColor), TextWrapping = TextWrapping.NoWrap,
-            };
-            _pronBox = new Viewbox
-            {
-                Child = _pron, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = align,
-                VerticalAlignment = VerticalAlignment.Center, RenderTransform = new TranslateTransform(0, size * 1.06), Opacity = 0,
-            };
-            Children.Add(_pronBox);
+                _script = Line(size * ScriptScale, FontWeights.Medium);
+                _script.Foreground = new SolidColorBrush(settings.SecondaryColor);
+                Children.Add(Fit(_script, align, new Thickness(0, 0, 0, size * ScriptGap)));
+            }
+            _main = Line(size, settings.PanelBold ? FontWeights.Bold : FontWeights.Medium);
+            Children.Add(Fit(_main, align, new Thickness(0)));
             SetLine(line);
         }
 
+        private TextBlock Line(double fontSize, FontWeight weight) => new()
+        {
+            FontFamily = _settings.FontFamily, FontSize = fontSize, FontWeight = weight, TextWrapping = TextWrapping.NoWrap,
+            LineHeight = fontSize * LineHeight, LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+        };
+
+        // Long lines shrink to fit (like SwiftUI's minimumScaleFactor), never grow.
+        private static Viewbox Fit(TextBlock t, HorizontalAlignment align, Thickness margin) => new()
+        {
+            Child = t, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+            HorizontalAlignment = align, Margin = margin,
+        };
+
         public void SetLine(PanelLine line)
         {
-            _text.Text = line.Text;
-            _text.Foreground = new SolidColorBrush(line.Role == PanelLine.LineRole.Current ? _settings.TextColor : _settings.SecondaryColor);
-            _pron.Text = line.Pronunciation ?? "";
-            _pronBox.Visibility = line.Pronunciation is null ? Visibility.Collapsed : Visibility.Visible;
+            _main.Text = _hasPronunciation ? line.Pronunciation ?? line.Text : line.Text;
+            _main.Foreground = new SolidColorBrush(line.Role == PanelLine.LineRole.Current ? _settings.TextColor : _settings.SecondaryColor);
+            if (_script is not null) _script.Text = line.Text;
         }
 
-        public void Place(double y, double scale, double opacity, double pronOpacity)
+        public void Place(double y, double scale, double opacity)
         {
             _move.Y = y;
             _scale.ScaleX = _scale.ScaleY = scale;
             Opacity = opacity;
-            _pronBox.Opacity = pronOpacity;
         }
 
-        public void AnimateTo(double y, double scale, double opacity, double pronOpacity, Duration d, Action? done)
+        public void AnimateTo(double y, double scale, double opacity, Duration d, Action? done)
         {
             if (d.TimeSpan == TimeSpan.Zero)
             {
@@ -431,8 +443,7 @@ internal sealed class ScrollingLyricsView : Grid
                 _scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
                 _scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
                 BeginAnimation(OpacityProperty, null);
-                _pronBox.BeginAnimation(OpacityProperty, null);
-                Place(y, scale, opacity, pronOpacity);
+                Place(y, scale, opacity);
                 done?.Invoke();
                 return;
             }
@@ -443,7 +454,6 @@ internal sealed class ScrollingLyricsView : Grid
             _scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(scale, d) { EasingFunction = ease });
             _scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(scale, d) { EasingFunction = ease });
             BeginAnimation(OpacityProperty, new DoubleAnimation(opacity, d) { EasingFunction = ease });
-            _pronBox.BeginAnimation(OpacityProperty, new DoubleAnimation(pronOpacity, d) { EasingFunction = ease });
         }
     }
 }

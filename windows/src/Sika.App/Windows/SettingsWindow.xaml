@@ -117,7 +117,7 @@
                         <TextBlock Style="{StaticResource SectionHeader}" Text="Behaviour" />
                         <CheckBox Content="Show the lyrics panel" IsChecked="{Binding PanelVisible}" />
                         <CheckBox Content="Show the next line" IsChecked="{Binding PanelShowNextLine}" />
-                        <CheckBox Content="Show pronunciation under Japanese / Korean / Chinese lines" IsChecked="{Binding PanelShowPronunciation}" />
+                        <CheckBox Content="Show pronunciation for Japanese / Korean / Chinese lines" IsChecked="{Binding PanelShowPronunciation}" />
                         <CheckBox Content="Show controls when the pointer is over the panel" IsChecked="{Binding PanelShowControls}" />
                         <CheckBox Content="Hide when music pauses" IsChecked="{Binding PanelHideWhenPaused}" />
                         <CheckBox Content="Click-through (the panel ignores the mouse)" IsChecked="{Binding PanelClickThrough}" />
