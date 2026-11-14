@@ -103,3 +103,10 @@ import Testing
         engine.stop()
     }
 }
+
+@Suite struct LogTests {
+    /// Fake songs from the engine tests must not end up in ~/Library/Logs/sika/sika.log.
+    @Test func testsDoNotWriteToTheRealLog() {
+        #expect(Log.enabled == false)
+    }
+}

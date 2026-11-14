@@ -14,7 +14,7 @@ Written in C# / .NET 10 with WPF. It's a separate code base from the Mac app; th
 | `src/Sika.Windows` | Windows-only pieces: `WasapiLoopbackSource` (what the PC plays), `WinJapaneseReader` (WinRT JapanesePhoneticAnalyzer), `WinMediaSessions` (what the media controls say is playing: a hint for song changes) |
 | `src/Sika.App` | The tray app (`Sika.exe`): `AppController` (tray icon + menu), `Panel/` (floating lyrics panel), `Windows/` (Settings, Lyrics, Choose Lyrics) |
 | `src/Sika.Cli` | `sika-cli`: recognize a file, look up lyrics, romanize, listen, loopback self-test, media controls (`media`) |
-| `tests/Sika.Core.Tests` | 123 tests, run anywhere (`dotnet test`) |
+| `tests/Sika.Core.Tests` | 126 tests, run anywhere (`dotnet test`) |
 | `tests/Sika.Windows.Tests` | Japanese analyzer, Windows ICU, WASAPI loopback (Windows only) |
 | `scripts/publish.ps1`, `scripts/publish.sh` | Build `Sika-win-Setup.exe` (Velopack) on the PC or the Mac |
 | `scripts/pc.sh` | Optional: run tests / the app on the PC from the Mac over SSH |

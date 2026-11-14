@@ -1,6 +1,7 @@
 using Sika.Core.Lyrics;
 using Sika.Core.Recognition;
 using Sika.Core.Store;
+using Sika.Core.Support;
 using static Sika.Core.Tests.Signals;
 using Phase = Sika.Core.Recognition.RecognitionScheduler.Phase;
 
@@ -224,4 +225,11 @@ public class LyricsChainTests
         await q.LyricsForAsync(Track("y")); await q.LyricsForAsync(Track("y"));
         Assert.Equal(1, miss.Calls);
     }
+}
+
+public class LogTests
+{
+    /// <summary>Fake songs from the engine tests must not end up in the real log.</summary>
+    [Fact]
+    public void TestsDoNotWriteToTheRealLog() => Assert.False(Log.Enabled);
 }

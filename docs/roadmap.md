@@ -1,6 +1,6 @@
 # Sika roadmap (later)
 
-Everything planned after the MVP (M0–M3 are done; see [mvp-plan.md](mvp-plan.md)). Nothing here is started.
+Everything planned after the MVP (M0–M3 are done; see [mvp-plan.md](mvp-plan.md)). Section 1 is done; nothing in section 3 is started.
 Sizes are rough: **S** = an hour or two, **M** = a session, **L** = several sessions.
 
 ## 1. Fixes found in real use (do these first)
@@ -9,9 +9,9 @@ From the first day of real listening (2026-11-13, many hours of real songs).
 
 | | What | Why | How | Size |
 |---|---|---|---|---|
-| 1.1 | **Confirm big timing jumps** | At 15:58 the lyrics jumped back 16.8 s and came back 10 s later. Shazam matched the wrong spot in a repeating chorus once, and Sika trusted it immediately. | A resync larger than ~3 s waits for a second match that agrees (same idea as the two-match rule for switching songs). Small corrections still apply at once. Add an engine test with a scripted wrong offset. | S |
-| 1.2 | **Tests must not write to the real log** | The test suite logs fake songs ("Song A — Artist") into `~/Library/Logs/sika/sika.log`, so the log and Copy Diagnostics mix real and fake activity. | Let `Log` write to a temp file (or nowhere) when running under tests, e.g. an override set by the test target or an environment variable. | S |
-| 1.3 | **Test-only `--pid` launch race** | Launching Sika in muted test mode within ~0.5 s of the target process starting can fail ("pid → audio process failed"). Normal use is unaffected. | Retry the PID → audio-object lookup for a couple of seconds before giving up. | S |
+| 1.1 | ✅ **Confirm big timing jumps** (build 5: a jump over 1 s waits for the next match, 3 s later, to agree) | At 15:58 the lyrics jumped back 16.8 s and came back 10 s later. Shazam matched the wrong spot in a repeating chorus once, and Sika trusted it immediately. | A resync larger than ~3 s waits for a second match that agrees (same idea as the two-match rule for switching songs). Small corrections still apply at once. Add an engine test with a scripted wrong offset. | S |
+| 1.2 | ✅ **Tests must not write to the real log** (`Log.enabled` is off under `swift test`; C# had `Log.Enabled = false` already) | The test suite logs fake songs ("Song A — Artist") into `~/Library/Logs/sika/sika.log`, so the log and Copy Diagnostics mix real and fake activity. | Let `Log` write to a temp file (or nowhere) when running under tests, e.g. an override set by the test target or an environment variable. | S |
+| 1.3 | ✅ **Test-only `--pid` launch race** (the PID lookup retries for up to 3 s while the process is alive) | Launching Sika in muted test mode within ~0.5 s of the target process starting can fail ("pid → audio process failed"). Normal use is unaffected. | Retry the PID → audio-object lookup for a couple of seconds before giving up. | S |
 
 ## 2. Checks for you
 

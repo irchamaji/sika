@@ -105,7 +105,19 @@ public final class SystemAudioTap: AudioSource {
         return uid.takeRetainedValue() as String
     }
 
-    private static func processObject(for pid: pid_t) throws -> AudioObjectID {
+    /// A process that was just launched isn't known to Core Audio for a moment, so keep
+    /// asking for up to `timeout` seconds before giving up (only used by `--pid` tests).
+    static func processObject(for pid: pid_t, timeout: TimeInterval = 3) throws -> AudioObjectID {
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            do { return try lookUpProcessObject(for: pid) } catch {
+                guard Date() < deadline, kill(pid, 0) == 0 else { throw error }
+                Thread.sleep(forTimeInterval: 0.1)
+            }
+        }
+    }
+
+    private static func lookUpProcessObject(for pid: pid_t) throws -> AudioObjectID {
         var pid = pid
         var obj = AudioObjectID(kAudioObjectUnknown)
         var size = UInt32(MemoryLayout<AudioObjectID>.size)

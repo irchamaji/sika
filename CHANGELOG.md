@@ -13,6 +13,15 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 > fact, one per milestone commit. Those app bundles still report version
 > `0.1` with the commit hash as build number.
 
+## [Unreleased]
+
+### Fixed
+- The test suite no longer writes fake songs ("Song A — Artist") into
+  `~/Library/Logs/sika/sika.log`, so the log and Copy Diagnostics only show
+  real listening (Windows tests already kept out of the log).
+- Test-only `--pid` mode: tapping a process launched a moment earlier no longer
+  fails with "pid → audio process failed"; the lookup retries for up to 3 s.
+
 ## [0.4.0+5] - 2026-11-14
 
 ### Changed
