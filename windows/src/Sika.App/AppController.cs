@@ -45,6 +45,9 @@ public sealed class AppController : IDisposable
     private readonly MenuItem _sourceItem = Info("");
     private MenuItem _earlierItem = null!, _laterItem = null!, _resetOffsetItem = null!, _instrumentalItem = null!, _reloadItem = null!;
     private MenuItem _panelToggle = null!, _pronunciationToggle = null!;
+    private MenuItem _pauseItem = null!, _reidentifyItem = null!;
+    /// <summary>The user paused listening: no engine runs, nothing is captured or sent. Not saved; Sika listens again at launch.</summary>
+    private bool _listeningPaused;
     private readonly Dictionary<ListenMode, MenuItem> _listenItems = [];
     /// <summary>The mode the running (or last attempted) engine was started with.</summary>
     private ListenMode? _engineMode;
@@ -142,7 +145,8 @@ public sealed class AppController : IDisposable
 
         // This song
         _menu.Items.Add(Item("Show All Lyrics…", ShowLyricsWindow));
-        _menu.Items.Add(Item("Re-identify Song", Reidentify));
+        _reidentifyItem = Item("Re-identify Song", Reidentify);
+        _menu.Items.Add(_reidentifyItem);
         _earlierItem = Item("Lyrics Earlier (+0.25 s)", () => _engine?.AdjustOffset(0.25));
         _laterItem = Item("Lyrics Later (−0.25 s)", () => _engine?.AdjustOffset(-0.25));
         _resetOffsetItem = Item("Reset Timing", () => _engine?.ResetOffset());
@@ -167,6 +171,9 @@ public sealed class AppController : IDisposable
         _menu.Items.Add(new Separator());
 
         // Listen to…
+        _pauseItem = Item("Pause Listening", TogglePauseListening);
+        _pauseItem.ToolTip = "Stop capturing audio, e.g. during a call. Nothing is sent to Shazam while paused.";
+        _menu.Items.Add(_pauseItem);
         var listen = new MenuItem { Header = "Listen To" };
         foreach (var (mode, title) in new[]
                  {
@@ -216,17 +223,23 @@ public sealed class AppController : IDisposable
     /// <summary>Live bits (level, position, output device) while the menu is open.</summary>
     private void RefreshLiveMenuItems()
     {
-        if (_engine is not { } engine) return;
+        if (_engine is not { } engine)
+        {
+            SetText(_levelItem, _listeningPaused ? "Audio level: paused" : "Audio level: no signal");
+            SetText(_outputItem, "");
+            return;
+        }
         var s = engine.Snapshot;
         SetText(_levelItem, $"Audio level: {s.LevelDb:0} dB{(s.LevelDb <= -119 ? " (no signal)" : "")}");
         var output = CaptureInUse()?.Output();
         var what = _source?.Input == AudioInput.Microphone ? "Microphone" : "Output";
-        SetText(_outputItem, output is null ? $"{what}: —" : $"{what}: {output.Device}{(output.Muted ? " (muted)" : "")}");    }
+        SetText(_outputItem, output is null ? $"{what}: —" : $"{what}: {output.Device}{(output.Muted ? " (muted)" : "")}");
+    }
 
     private void RefreshHistory()
     {
         _historyMenu.Items.Clear();
-        var entries = _engine?.History?.All.Take(15).ToList() ?? [];
+        var entries = (_engine?.History ?? new HistoryStore(_paths)).All.Take(15).ToList();
         if (entries.Count == 0) _historyMenu.Items.Add(Info("Nothing yet"));
         foreach (var e in entries)
             _historyMenu.Items.Add(Info($"{e.Date.ToLocalTime():HH:mm}  {e.Track.Title} — {e.Track.Artist}"));
@@ -281,6 +294,15 @@ public sealed class AppController : IDisposable
     /// <summary>Switch between system audio and the microphone: a new engine on the new source.</summary>
     private void RestartEngine()
     {
+        StopEngine();
+        Log.Info($"app: listen to {_settings.ListenMode} now");
+        StartEngine();
+        Render(_engine?.Snapshot ?? new NowPlaying());
+    }
+
+    /// <summary>Stops capture completely (loopback / microphone closed, Pear Desktop link closed).</summary>
+    private void StopEngine()
+    {
         if (_engine is { } old)
         {
             old.Changed -= Render;
@@ -289,14 +311,31 @@ public sealed class AppController : IDisposable
         (_source as IDisposable)?.Dispose();
         _engine = null;
         _source = null;
-        Log.Info($"app: listen to {_settings.ListenMode} now");
-        StartEngine();
-        Render(_engine?.Snapshot ?? new NowPlaying());
+    }
+
+    /// <summary>Pause / Resume Listening: no engine runs while paused, so nothing is captured or sent to Shazam.
+    /// Not saved; Sika always listens at launch.</summary>
+    private void TogglePauseListening()
+    {
+        _listeningPaused = !_listeningPaused;
+        if (_listeningPaused)
+        {
+            StopEngine();
+            Log.Info("app: listening paused by the user");
+            Render(new NowPlaying());
+        }
+        else
+        {
+            Log.Info("app: listening resumed by the user");
+            StartEngine();
+            Render(_engine?.Snapshot ?? new NowPlaying());
+        }
     }
 
     private void SettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(AppSettings.ListenMode) && _engineMode is not null && !_options.Demo
+        // While paused the new mode just waits for Resume.
+        if (e.PropertyName == nameof(AppSettings.ListenMode) && !_listeningPaused && _engineMode is not null && !_options.Demo
             && _engineMode != _settings.ListenMode)
             RestartEngine();
         _engine?.SetTrackingInterval(_settings.RecognitionInterval);
@@ -311,8 +350,10 @@ public sealed class AppController : IDisposable
     private void Render(NowPlaying np)
     {
         // Only while no song is known: what Sika is doing.
-        SetText(_songItem, np.Track is not null ? ""
+        SetText(_songItem, _listeningPaused ? "Listening paused" : np.Track is not null ? ""
             : np.Status == PlaybackStatus.Idle ? "Not listening" : np.IsIdentifying ? "Identifying song…" : "Listening…");
+        SetText(_pauseItem, _listeningPaused ? "Resume Listening" : "Pause Listening");
+        _reidentifyItem.IsEnabled = !_listeningPaused;
 
         // Only say something here when it isn't the normal "playing with synced lyrics" case.
         var problem = PlayerProblem(np.Player);
@@ -328,6 +369,7 @@ public sealed class AppController : IDisposable
                 + (_settings.ListenMode == ListenMode.Both ? (np.Input == AudioInput.Microphone ? " (microphone)" : " (PC audio)") : ""),
             (PlaybackStatus.Uncertain, _) => "Not sure this song is still playing…",
             (PlaybackStatus.Tracking, _) => np.IsInstrumental ? "" : np.Lyrics is { } ly ? (ly.IsSynced ? "" : "No synced lyrics for this song") : "No lyrics found",
+            (PlaybackStatus.Idle, _) when _listeningPaused => "Nothing is captured or sent to Shazam",
             _ => "",
         });
         SetText(_soundSettingsItem, np.Input == AudioInput.Microphone ? "Open Microphone Settings…" : "Open Sound Settings…");
@@ -361,8 +403,7 @@ public sealed class AppController : IDisposable
     public static string? PlayerProblem(PlayerLinkStatus? status) => status switch
     {
         PlayerLinkStatus.WaitingForApproval => "Click Allow in YouTube Music (Pear Desktop)",
-        // The Mac says "Pause and resume listening to ask again"; the Windows tray has no Pause Listening yet.
-        PlayerLinkStatus.Denied => "Pear Desktop denied access. Quit and reopen Sika to ask again",
+        PlayerLinkStatus.Denied => "Pear Desktop denied access. Pause and resume listening to ask again",
         PlayerLinkStatus.NeedsRestart => "Quit and reopen YouTube Music (Pear Desktop) once to get the song position",
         _ => null,
     };
@@ -373,14 +414,15 @@ public sealed class AppController : IDisposable
         var text = MenuBarText.Text(_last, _songShownAt, DateTime.UtcNow, maxChars: 110, pronunciation: _settings.ShowPronunciation);
         if (_tray is not null)
         {
-            _tray.ToolTipText = text.Length > 0 ? text : _last.Status switch
+            _tray.ToolTipText = _listeningPaused ? "Sika: listening paused" : text.Length > 0 ? text : _last.Status switch
             {
                 PlaybackStatus.Paused => "Sika: paused",
                 PlaybackStatus.Searching => _last.IsIdentifying ? "Sika: identifying…" : "Sika: waiting for music",
                 _ => "Sika",
             };
             if (!_animationTimer.IsEnabled)
-                _tray.Icon = TrayIcons.Note(_last.Status is PlaybackStatus.Paused or PlaybackStatus.Uncertain);
+                _tray.Icon = _listeningPaused ? TrayIcons.NoteSlash()
+                    : TrayIcons.Note(_last.Status is PlaybackStatus.Paused or PlaybackStatus.Uncertain);
         }
         var o = new PanelContent.Options { ShowNextLine = _settings.PanelShowNextLine, ShowPronunciation = _settings.PanelShowPronunciation };
         _panel.Update(PanelContent.Make(_last, o, _songShownAt));
@@ -430,7 +472,7 @@ public sealed class AppController : IDisposable
         {
             $"Sika {Version} (Windows)",
             $"{Environment.OSVersion.VersionString} ({System.Runtime.InteropServices.RuntimeInformation.OSArchitecture})",
-            $"status: {s.Status}{(s.IsIdentifying ? " (identifying)" : "")}{(s.AudioLooksBlocked ? (mic ? " — CAN'T HEAR THE MICROPHONE" : " — CAN'T HEAR THE PC") : "")}",
+            $"status: {(_listeningPaused ? "paused by the user" : s.Status.ToString())}{(s.IsIdentifying ? " (identifying)" : "")}{(s.AudioLooksBlocked ? (mic ? " — CAN'T HEAR THE MICROPHONE" : " — CAN'T HEAR THE PC") : "")}",
             $"listen to: {_settings.ListenMode}; in use now: {(s.FollowingPlayer ? "Pear Desktop" : mic ? "microphone" : "system audio")}{(s.Player is { } ps ? $" (Pear Desktop: {ps})" : "")}{(mic &&MicrophoneAccess.IsBlocked() ? " (blocked in Windows privacy settings)" : "")}",
             $"audio capture: {_engine?.CaptureStatus.ToString() ?? "-"}; {(mic ? "microphone" : "output")}: {(output is null ? "-" : $"{output.Device}, {output.Format}, muted={output.Muted}, volume={output.Volume:0.00}")}",
             $"audio level: {s.LevelDb:0} dBFS",

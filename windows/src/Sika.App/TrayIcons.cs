@@ -26,6 +26,26 @@ internal static class TrayIcons
         return ToIcon(ico);
     }
 
+    /// <summary>The note crossed out: listening paused by the user (the Mac's "music.note.slash").</summary>
+    public static System.Drawing.Icon NoteSlash()
+    {
+        var key = $"noteslash|{Native.TaskbarIsLight()}";
+        if (!Cache.TryGetValue(key, out var ico)) ico = Cache[key] = Render(dc =>
+        {
+            var text = new FormattedText("", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,   // the same note glyph as Note()
+                new Typeface((FontFamily)Application.Current.FindResource("IconFont"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
+                26, Ink(1), 2.0);
+            Point a = new(5, 5), b = new(Px - 5, Px - 5);
+            // A gap around the slash, so it reads as a cut through the note.
+            var gap = new LineGeometry(a, b).GetWidenedPathGeometry(new Pen(Brushes.Black, 7));
+            dc.PushClip(Geometry.Combine(new RectangleGeometry(new Rect(0, 0, Px, Px)), gap, GeometryCombineMode.Exclude, null));
+            dc.DrawText(text, new Point((Px - text.Width) / 2, (Px - text.Height) / 2));
+            dc.Pop();
+            dc.DrawLine(new Pen(Ink(1), 2.5) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, a, b);
+        });
+        return ToIcon(ico);
+    }
+
     private static readonly double[] Heights = [0.35, 0.7, 1.0, 0.7, 0.35];
 
     /// <summary>Waveform with bars lit up to <paramref name="v"/> (0…1), like SF Symbols' variable value.</summary>

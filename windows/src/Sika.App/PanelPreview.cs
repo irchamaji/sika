@@ -52,7 +52,10 @@ internal static class PanelPreview
             if (name == "hover") view.SetHovering(true, animate: false);
             Save(Backdrop(view, s), Path.Combine(dir, $"panel-{name}.png"));
         }
-        return variants.Count;
+        // Tray icons, in the current taskbar colour.
+        foreach (var (name, icon) in new[] { ("note", TrayIcons.Note(false)), ("note-dimmed", TrayIcons.Note(true)), ("note-slash", TrayIcons.NoteSlash()) })
+            using (icon) using (var bmp = icon.ToBitmap()) bmp.Save(Path.Combine(dir, $"tray-{name}.png"), System.Drawing.Imaging.ImageFormat.Png);
+        return variants.Count + 3;
     }
 
     /// <summary>The panel over a colourful gradient, so transparency is visible.</summary>

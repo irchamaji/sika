@@ -56,6 +56,15 @@ entries are under `[Unreleased]`.
 6. **WebSocket handshake refused** (if Pear rejected a bad token with an HTTP error instead of close 1008)
    would count as "not running" and retry in 5 s, as on the Mac; close 1008 removes the token and asks again.
 
+## Later the same day: Pause Listening, and the other Mac features checked
+
+- **Pause Listening** ported (tray item above Listen To, same texts as the Mac, crossed-out note icon). With
+  it, difference 1 is gone: the "denied" wording is the Mac's again (Resume starts a new Pear Desktop link,
+  which asks again).
+- **Pronunciation layout (0.6.0+8)** checked with `--render-preview`: matches the Mac layout.
+- **Microphone / both (0.5.0+6)**: switching works; the microphone itself delivers digital silence on this PC
+  (likely a hardware mute), so recognition from the room is unchecked. See windows-port.md §8.
+
 ## Left for later
 
 - A person should open the tray menu once in Pear mode (state line hidden while a song plays, warnings when

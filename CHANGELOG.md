@@ -26,6 +26,13 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
   menu says when Pear Desktop needs Allow or a restart; Copy Diagnostics shows
   the link state. `sika-cli listen --pear` does the same in the terminal.
 
+- **Pause Listening** (Windows), as on the Mac since 0.5.1+7: tray menu →
+  Pause Listening, above Listen To, stops capture completely (and the Pear
+  Desktop link), so nothing is fingerprinted or sent to Shazam. The item then
+  reads "Resume Listening", the tray icon becomes a crossed-out note, and the
+  menu says "Listening paused". Choosing another Listen To mode while paused
+  takes effect on Resume. Not remembered across launches.
+
 ### Changed
 - **Shorter tray menu** (Windows), as on the Mac: no song title and current
   lyric line at the top; the state line only shows while no song is known or
