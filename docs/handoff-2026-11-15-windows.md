@@ -60,7 +60,7 @@ entries are under `[Unreleased]`.
 
 - **Pause Listening** ported (tray item above Listen To, same texts as the Mac, crossed-out note icon). With
   it, difference 1 is gone: the "denied" wording is the Mac's again (Resume starts a new Pear Desktop link,
-  which asks again).
+  which asks again). Pause and Resume were clicked through in the tray on the PC (Pear mode) and work.
 - **Pronunciation layout (0.6.0+8)** checked with `--render-preview`: matches the Mac layout.
 - **Microphone / both (0.5.0+6)**: switching works; the microphone itself delivers digital silence on this PC
   (likely a hardware mute), so recognition from the room is unchecked. See windows-port.md §8.
