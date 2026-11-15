@@ -79,9 +79,19 @@ test `infoPositionIsNotTrusted` in both test suites. **The Swift change was writ
 been compiled or run: run `swift test` on the Mac first.** Checked live on Windows: connecting mid-song waited
 0.66 s for the first tick, then 228.4 s; `next` went to the new song at 0.0 s.
 
+## Installed on the PC as 0.7.0 (9), without a bump
+
+At the user's choice, `publish.ps1 -SkipTests` built **0.7.0-build.9** from version.env as it is, so this
+Windows build carries everything above on top of the Mac's build 9 (tag `v0.7.0+9` = Mac commit
+`ca6b330`, not this code). The installed 0.3.1 (4) updated to it from the app (Settings → About → Updates),
+the first in-app update ever tested. Next Mac session: `bump-build.sh` + CHANGELOG version entry for the
+`[Unreleased]` items + `tag-release.sh`; the PC can then update to that build the same way.
+
 ## Left for later
 
-- A person should open the tray menu once in Pear mode (state line hidden while a song plays, warnings when
-  Pear shows Allow or needs a restart).
+- Tray menu checked by the user in the installed build (no title / lyric at the top). Not yet seen: the
+  warnings when Pear shows Allow or needs a restart.
+- Microphone, still to check by hand: privacy switch off → "Sika can’t hear the microphone" (+ its button),
+  and a headset connected mid-song (default input change). Listen To switching from the menu works.
+- Japanese language feature: installed but needs a PC restart, then rerun `Sika.Windows.Tests`.
 - Pause Listening on Windows (see §8).
-- The PC currently runs the dev build of Sika in Pear mode; the installed Sika was stopped for the test.
