@@ -12,9 +12,11 @@ public enum PanelBackground { Blur, Solid, None }
 public enum PanelAlignment { Leading, Center, Trailing }
 [JsonConverter(typeof(JsonStringEnumConverter<PanelFontDesign>))]
 public enum PanelFontDesign { Rounded, Standard, Serif, Monospaced }
-/// <summary>What Sika listens to: what the PC plays (default), the microphone, or the PC while it plays, else the microphone.</summary>
+/// <summary>What Sika listens to: what the PC plays (default), the microphone, the PC while it plays, else the
+/// microphone, or Pear Desktop (the YouTube Music app), which says the song and its exact position while it plays,
+/// otherwise what the PC plays, through Shazam.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ListenMode>))]
-public enum ListenMode { SystemAudio, Microphone, Both }
+public enum ListenMode { SystemAudio, Microphone, Both, PearDesktop }
 
 /// <summary>All user preferences (the Mac's AppSettings), saved as JSON in %APPDATA%\Sika\settings.json.
 /// Observed by the panel and the Settings window; every change is saved and applied live.</summary>

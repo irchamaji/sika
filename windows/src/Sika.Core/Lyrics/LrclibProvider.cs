@@ -36,7 +36,7 @@ public sealed partial class LrclibProvider : ILyricsProvider
         string title = CleanTitle(track.Title), artist = PrimaryArtist(track.Artist);
         var entries = await SearchAsync([("track_name", title), ("artist_name", artist)], ct).ConfigureAwait(false);
         if (entries.Count == 0) entries = await SearchAsync([("q", $"{title} {artist}")], ct).ConfigureAwait(false);
-        var best = Best(entries, track.Title, track.Artist);
+        var best = Best(entries, track.Title, track.Artist, track.Duration);
         return best is null ? null : FromEntry(best);
     }
 
@@ -56,7 +56,7 @@ public sealed partial class LrclibProvider : ILyricsProvider
             entries = await SearchAsync([("track_name", title), ("artist_name", artist)], ct).ConfigureAwait(false);
             if (entries.Count == 0) entries = await SearchAsync([("q", $"{title} {artist}")], ct).ConfigureAwait(false);
         }
-        return Ranked(entries, track.Title, track.Artist);
+        return Ranked(entries, track.Title, track.Artist, track.Duration);
     }
 
     /// <summary>One entry by id (GET /api/get/{id}).</summary>
@@ -91,19 +91,29 @@ public sealed partial class LrclibProvider : ILyricsProvider
     // MARK: Ranking (pure, unit-tested)
 
     /// <summary>Best first; ties keep the API order.</summary>
-    internal static List<Entry> Ranked(IReadOnlyList<Entry> entries, string title, string artist) =>
-        entries.Select((e, i) => (e, i, s: Score(e, title, artist)))
+    internal static List<Entry> Ranked(IReadOnlyList<Entry> entries, string title, string artist, double? duration = null) =>
+        entries.Select((e, i) => (e, i, s: Score(e, title, artist, duration)))
             .OrderByDescending(x => x.s).ThenBy(x => x.i).Select(x => x.e).ToList();
 
-    internal static Entry? Best(IReadOnlyList<Entry> entries, string title, string artist) =>
-        entries.Count == 0 ? null : Ranked(entries, title, artist)[0];
+    internal static Entry? Best(IReadOnlyList<Entry> entries, string title, string artist, double? duration = null) =>
+        entries.Count == 0 ? null : Ranked(entries, title, artist, duration)[0];
 
-    internal static double Score(Entry e, string title, string artist)
+    /// <summary><paramref name="duration"/> = length of the song being played, when known (Pear Desktop knows it,
+    /// Shazam doesn't). LRCLIB often has several versions of a song (radio edit, album, live) timed differently: the
+    /// one whose length matches is timed for this recording. Over 15 s off means another version, and plain lyrics of
+    /// the right one beat synced lyrics of the wrong one.</summary>
+    internal static double Score(Entry e, string title, string artist, double? duration = null)
     {
         var s = 0.0;
         if (!string.IsNullOrEmpty(e.SyncedLyrics)) s += 10;
         if (Norm(e.TrackName ?? "") == Norm(CleanTitle(title))) s += 5;
         if (Norm(e.ArtistName ?? "").Contains(Norm(PrimaryArtist(artist)), StringComparison.Ordinal)) s += 3;
+        if (duration is { } want && e.Duration is { } have && have >= Lyrics.MinTrustedDuration)
+        {
+            var diff = Math.Abs(have - want);
+            s += diff <= 2 ? 4 : diff <= 5 ? 2 : diff <= 15 ? 0 : -12;
+            s -= Math.Min(diff, 15) / 100;                     // closer wins a tie
+        }
         return s;
     }
 

@@ -2,6 +2,7 @@ using System.Net.Http;
 using System.Net.Sockets;
 using Sika.Core.Audio;
 using Sika.Core.Lyrics;
+using Sika.Core.Player;
 using Sika.Core.Recognition;
 using Sika.Core.Store;
 using Sika.Core.Support;
@@ -40,6 +41,8 @@ public sealed class NowPlayingEngine
         public Func<MediaHint?>? MediaHint { get; set; }
         /// <summary>After the media controls change item, listen this long (to the new audio only) before re-identifying.</summary>
         public double HintListenSeconds { get; set; } = 5;
+        /// <summary>The followed player has been paused this long while the PC plays something else → recognise that.</summary>
+        public double PlayerPauseHandover { get; set; } = 5;
     }
 
     /// <summary>Called whenever the displayed state changes, on the SynchronizationContext that called Start (the UI thread).</summary>
@@ -48,6 +51,7 @@ public sealed class NowPlayingEngine
     public Options Settings { get; }
     public HistoryStore? History { get; }
     private readonly IAudioSource _source;
+    private readonly IPlayerLink? _player;
     private readonly IRecognizer _recognizer;
     private readonly ILyricsProvider _lyricsProvider;
     private readonly TrackPrefsStore? _prefs;
@@ -84,6 +88,8 @@ public sealed class NowPlayingEngine
     private bool _holdingQuiet;               // quiet, but the same item still plays: clock keeps running
     /// <summary>A re-match put the song somewhere else; jump there only if the next match agrees.</summary>
     private (double Position, DateTime At)? _resyncCandidate;
+    /// <summary>When the followed player paused (null while it plays).</summary>
+    private DateTime? _playerPausedSince;
 
     /// <summary>Which kind of input the engine listens to.</summary>
     public AudioInput Input => _source.Input;
@@ -93,9 +99,10 @@ public sealed class NowPlayingEngine
 
     public NowPlayingEngine(IAudioSource source, IRecognizer? recognizer = null, ILyricsProvider? lyrics = null,
                             TrackPrefsStore? prefs = null, HistoryStore? history = null, LyricsCache? lyricsCache = null,
-                            Options? options = null)
+                            Options? options = null, IPlayerLink? player = null)
     {
         _source = source;
+        _player = player;
         _recognizer = recognizer ?? new ShazamRecognizer();
         _lyricsProvider = lyrics ?? new LrclibProvider();
         _prefs = prefs;
@@ -107,13 +114,13 @@ public sealed class NowPlayingEngine
     }
 
     /// <summary>The standard setup: local .lrc files → cached LRCLIB, with prefs and history on disk.</summary>
-    public static NowPlayingEngine Standard(AppPaths paths, IAudioSource source, Options? options = null)
+    public static NowPlayingEngine Standard(AppPaths paths, IAudioSource source, Options? options = null, IPlayerLink? player = null)
     {
         var cache = new LyricsCache(paths);
         Directory.CreateDirectory(paths.LocalLyrics);
         var lyrics = new ChainLyricsProvider([new LocalLyricsProvider(paths.LocalLyrics), new CachedLyricsProvider(new LrclibProvider(), cache)]);
         return new NowPlayingEngine(source, lyrics: lyrics, prefs: new TrackPrefsStore(paths), history: new HistoryStore(paths),
-                                    lyricsCache: cache, options: options);
+                                    lyricsCache: cache, options: options, player: player);
     }
 
     public NowPlaying Snapshot
@@ -128,8 +135,13 @@ public sealed class NowPlayingEngine
     {
         _context = SynchronizationContext.Current;
         _source.Start(samples => _ring.Append(samples));
-        Log.Info($"engine: listening to {_source.Label}; re-match every {(int)Settings.Scheduler.TrackingInterval}s");
-        Update(s => s with { Status = PlaybackStatus.Searching, Input = _source.Input });
+        Log.Info($"engine: listening to {_source.Label}; re-match every {(int)Settings.Scheduler.TrackingInterval}s"
+                 + (_player is { } pl ? $"; following {pl.Label} while it plays" : ""));
+        _player?.Start();
+        Update(s => s with
+        {
+            Status = PlaybackStatus.Searching, Input = _source.Input, Player = _player is null ? null : PlayerLinkStatus.Connecting,
+        });
         _loopCts = new CancellationTokenSource();
         var ct = _loopCts.Token;
         Task.Run(async () =>
@@ -150,6 +162,7 @@ public sealed class NowPlayingEngine
     {
         _loopCts?.Cancel();
         _loopCts = null;
+        _player?.Stop();
         if (stopAudio) _source.Stop();
         Update(_ => new NowPlaying { Input = _source.Input });
     }
@@ -248,9 +261,18 @@ public sealed class NowPlayingEngine
         var silent = _ring.IsSilent(now);
         var state = Current;
 
+        // A music app that says what it plays (Pear Desktop) leads while it plays: no Shazam needed.
+        var following = await FollowPlayer(now, silent, state, ct).ConfigureAwait(false);
+        if (following)
+        {
+            lock (_lock) _reidentifyRequested = false;
+            _hintChangedAt = null;                      // the media controls are not used while the player leads
+        }
+        state = Current;
+
         // Media hint: the media controls moved on to another item (next song, another video) → re-identify with
         // audio from that moment on, and accept the new song on one match. Shazam still decides what it is.
-        var hint = Settings.MediaHint?.Invoke();
+        var hint = following ? null : Settings.MediaHint?.Invoke();
         if (hint is { Playing: true })
         {
             if (_hintKey is not null && hint.Key != _hintKey)
@@ -289,10 +311,10 @@ public sealed class NowPlayingEngine
                 Log.Info($"engine: audio capture: {c}");
             }
         }
-        var blocked = CaptureHealth.LooksBlocked(CaptureStatus,
+        var blocked = !following && CaptureHealth.LooksBlocked(CaptureStatus,
             _digitalSilenceSince is { } ds ? (now - ds).TotalSeconds : 0, _heardSound,
             Settings.BlockedAfterFailed, Settings.BlockedAfterUnknown);
-        if (blocked != state.AudioLooksBlocked)
+        if (blocked != Current.AudioLooksBlocked)
         {
             Update(s => s with { AudioLooksBlocked = blocked });
             if (blocked && !_warnedBlocked)
@@ -305,7 +327,11 @@ public sealed class NowPlayingEngine
         }
 
         // Silence edges → pause / resume
-        if (paused && !_wasSilent)
+        if (following)
+        {
+            // The player says when it plays and pauses.
+        }
+        else if (paused && !_wasSilent)
         {
             if (_clock.Running)
             {
@@ -319,7 +345,7 @@ public sealed class NowPlayingEngine
         {
             _resumedAt = now;
             _scheduler.SoundResumed();
-            if (state.Track is not null)
+            if (Current.Track is not null)
             {
                 _clock.Resume(now);
                 var status = _misses >= Settings.UncertainAfterMisses ? PlaybackStatus.Uncertain : PlaybackStatus.Tracking;
@@ -334,7 +360,8 @@ public sealed class NowPlayingEngine
         _wasSilent = paused;
 
         // Song over? (position well past the length the lyrics were timed for)
-        if (state.Track is { } t0 && _clock.Running && state.Lyrics?.TrustedDuration is { } d
+        state = Current;
+        if (!following && state.Track is { } t0 && _clock.Running && state.Lyrics?.TrustedDuration is { } d
             && _clock.Position() > d + Settings.TrackEndGrace)
         {
             Log.Info($"engine: {t0.Title} should have ended ({_clock.Position():0}s > {d:0}s); searching");
@@ -363,7 +390,7 @@ public sealed class NowPlayingEngine
             audible = Math.Min(audible, (now - hc).TotalSeconds);
             hintDue = audible >= Math.Max(3, Settings.HintListenSeconds);   // Shazam needs ≥ 3 s
         }
-        if (_scheduler.ShouldAttempt(now, phase, silent, audible, forced || hintDue))
+        if (!following && _scheduler.ShouldAttempt(now, phase, silent, audible, forced || hintDue))
         {
             lock (_lock) _reidentifyRequested = false;
             _scheduler.DidAttempt(now);
@@ -376,7 +403,7 @@ public sealed class NowPlayingEngine
 
         // Current lyric line
         var cur = Current;
-        if (cur.Lyrics is { IsSynced: true } lyrics && _clock.Running)
+        if (cur.Lyrics is { IsSynced: true } lyrics && (_clock.Running || cur.FollowingPlayer))
         {
             var idx = lyrics.LineIndex(_clock.Position() + cur.LyricsOffset);
             if (idx != cur.LineIndex) Update(s => s with { LineIndex = idx });
@@ -488,8 +515,74 @@ public sealed class NowPlayingEngine
         }
     }
 
+    /// <summary>Follows the player while it plays (and while it stays paused in silence). Returns whether it leads.</summary>
+    private async Task<bool> FollowPlayer(DateTime now, bool silent, NowPlaying state, CancellationToken ct)
+    {
+        if (_player is not { } player) return false;
+        var p = player.Snapshot(now);
+        if (p.Status != state.Player)
+        {
+            Log.Info($"engine: {player.Label}: {p.Status}");
+            Update(s => s with { Player = p.Status });
+        }
+        _playerPausedSince = p.CanLead && !p.IsPlaying ? _playerPausedSince ?? now : null;
+        var pausedLong = _playerPausedSince is { } ps && (now - ps).TotalSeconds > Settings.PlayerPauseHandover;
+        // Once paused, keep showing its song while the PC is quiet. Something else playing for a while
+        // (another app, a video) goes back to Shazam.
+        var leads = p.CanLead && (p.IsPlaying || (state.FollowingPlayer && (silent || !pausedLong)));
+        if (!leads || p.Song is not { } song)
+        {
+            if (state.FollowingPlayer)
+            {
+                Log.Info($"engine: {player.Label} " + (p.CanLead ? "is paused and something else plays" : "is gone")
+                         + "; recognising audio again");
+                Update(s => s with { FollowingPlayer = false });
+                ForgetTrack();
+            }
+            return false;
+        }
+
+        var before = _clock.Position(now);
+        _clock.Set(p.Position ?? 0, now);
+        if (!p.IsPlaying || p.Position is null) _clock.Pause(now);
+
+        if (state.Track?.Id != song.Id)
+        {
+            _switcher.Reset();
+            _misses = 0;
+            _resyncCandidate = null;
+            _userReidentifyPending = false;
+            var t = song.Track;
+            var prefs = _prefs?[t.Id] ?? new TrackPrefs();
+            Update(s => s with
+            {
+                Track = t, Lyrics = null, LineIndex = null, FollowingPlayer = true,
+                LyricsOffset = prefs.LyricsOffset, IsInstrumental = prefs.Instrumental,
+                Status = p.IsPlaying ? PlaybackStatus.Tracking : PlaybackStatus.Paused, AudioLooksBlocked = false, IsIdentifying = false,
+            });
+            History?.Record(t);
+            Log.Info($"engine: 🎵 {t.Title} — {t.Artist} @ {_clock.Position(now):0.0}s from {player.Label}"
+                     + (t.Duration is { } d ? $" ({d:0}s long)" : ""));
+            await LoadLyrics(t, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            if (p.Position is { } pos && p.IsPlaying && Math.Abs(pos - before) > 1.5)
+                Log.Info($"engine: {player.Label} moved to {pos:0.0}s");
+            if ((state.Status == PlaybackStatus.Tracking) != p.IsPlaying || !state.FollowingPlayer)
+                Log.Info($"engine: {player.Label} {(p.IsPlaying ? "playing" : "paused")} at {_clock.Position(now):0.0}s");
+            Update(s => s with
+            {
+                FollowingPlayer = true, Status = p.IsPlaying ? PlaybackStatus.Tracking : PlaybackStatus.Paused,
+                AudioLooksBlocked = false, IsIdentifying = false,
+            });
+        }
+        return true;
+    }
+
     private void PublishIdentifying(bool silent)
     {
+        if (Current.FollowingPlayer) return;
         var cur = Current;
         var identifying = !silent && (cur.Track is null || _switcher.IsConfirming || _userReidentifyPending || _hintChangedAt is not null);
         if (identifying != cur.IsIdentifying) Update(s => s with { IsIdentifying = identifying });

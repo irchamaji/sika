@@ -15,6 +15,24 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+### Added
+- **Listen To → YouTube Music App (Pear Desktop), Then PC Audio** (Windows):
+  the Mac feature from 0.7.0+9, ported. While Pear Desktop plays, the song,
+  its length and its exact position come from its API Server plugin; Shazam
+  and Windows' media controls hint are not used meanwhile. When Pear Desktop
+  is paused while something else plays, or isn't running, Sika recognises what
+  the PC plays as before. The token is kept in
+  `%APPDATA%\Sika\pear-desktop-token`. Settings explains the setup; the tray
+  menu says when Pear Desktop needs Allow or a restart; Copy Diagnostics shows
+  the link state. `sika-cli listen --pear` does the same in the terminal.
+
+### Changed
+- **Shorter tray menu** (Windows), as on the Mac: no song title and current
+  lyric line at the top; the state line only shows while no song is known or
+  with a warning, and the separator under it hides when there is nothing to say.
+- **LRCLIB picks the version timed for the song being played** (Windows) when
+  its length is known, with the Mac's scoring.
+
 ## [0.7.0+9] - 2026-11-14
 
 ### Added

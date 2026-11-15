@@ -64,6 +64,10 @@ public sealed record NowPlaying
     /// <summary>Sika is working out <em>which</em> song this is: nothing identified yet, a possible new song is being
     /// confirmed, or the user asked to re-identify. Routine re-checks of a known song don't count. Drives the tray animation.</summary>
     public bool IsIdentifying { get; init; }
+    /// <summary>Connection to the music app Sika can follow (null = not using one).</summary>
+    public global::Sika.Core.Player.PlayerLinkStatus? Player { get; init; }
+    /// <summary>The song and position come from that app right now, not from Shazam.</summary>
+    public bool FollowingPlayer { get; init; }
 
     public LyricLine? CurrentLine => LineIndex is { } i && Lyrics is { } l && i < l.Lines.Count ? l.Lines[i] : null;
 
@@ -81,7 +85,8 @@ public sealed record NowPlaying
     public bool SameDisplay(NowPlaying o) =>
         Status == o.Status && Track == o.Track && Equals(Lyrics, o.Lyrics) && LineIndex == o.LineIndex
         && LyricsOffset == o.LyricsOffset && IsInstrumental == o.IsInstrumental
-        && AudioLooksBlocked == o.AudioLooksBlocked && IsIdentifying == o.IsIdentifying && Input == o.Input;
+        && AudioLooksBlocked == o.AudioLooksBlocked && IsIdentifying == o.IsIdentifying && Input == o.Input
+        && Player == o.Player && FollowingPlayer == o.FollowingPlayer;
 }
 
 /// <summary>

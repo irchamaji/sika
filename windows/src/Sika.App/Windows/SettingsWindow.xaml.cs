@@ -36,6 +36,7 @@ public partial class SettingsWindow : Window
             {
                 (ListenMode.SystemAudio, "What the PC plays"), (ListenMode.Microphone, "The microphone"),
                 (ListenMode.Both, "The PC, else the microphone"),
+                (ListenMode.PearDesktop, "YouTube Music app (Pear Desktop), else the PC"),
             }
             .Select(x => new { Mode = x.Item1, Label = x.Item2 }).ToList();
         LoginBox.IsChecked = LoginItem.IsEnabled;
@@ -69,6 +70,7 @@ public partial class SettingsWindow : Window
         {
             ListenMode.Microphone => "Sika recognises music playing around you through the microphone. It doesn’t hear what the PC plays through headphones.",
             ListenMode.Both => "While the PC plays something, Sika listens to that. When the PC has been quiet for 3 seconds, it listens to the microphone instead. The microphone stays on the whole time.",
+            ListenMode.PearDesktop => "While the YouTube Music app Pear Desktop plays, Sika takes the song and its exact position from it: no Shazam, and the lyrics stay in time through seeks and pauses. In Pear Desktop turn on Plugins → API Server, then quit and reopen it once. The first time, it asks you to allow “sika”. When it isn’t playing, Sika listens to what the PC plays.",
             _ => "Sika recognises what your PC plays. Choose the microphone to recognise music playing around you: in a café, the office, on TV.",
         };
         MediaControlsBox.IsEnabled = mode != ListenMode.Microphone;   // the PC's media controls say nothing about music in the room
@@ -76,6 +78,7 @@ public partial class SettingsWindow : Window
         {
             ListenMode.Microphone => "Shazam (microphone)",
             ListenMode.Both => "Shazam (what the PC plays, else the microphone)",
+            ListenMode.PearDesktop => "Pear Desktop, else Shazam (what the PC plays)",
             _ => "Shazam (what the PC plays)",
         };
         var hasBackground = _settings.PanelBackground != PanelBackground.None;

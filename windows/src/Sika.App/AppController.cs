@@ -8,6 +8,7 @@ using H.NotifyIcon;
 using Sika.App.Panel;
 using Sika.App.Windows;
 using Sika.Core.Audio;
+using Sika.Core.Player;
 using Sika.Core.Playback;
 using Sika.Core.Store;
 using Sika.Core.Support;
@@ -34,12 +35,12 @@ public sealed class AppController : IDisposable
     // Menu items that change
     private readonly ContextMenu _menu = new();
     private readonly MenuItem _songItem = Info("Not listening");
-    private readonly MenuItem _lineItem = Info("");
-    private readonly MenuItem _pronunciationLineItem = Info("");
     private readonly MenuItem _statusInfoItem = Info("");
     private readonly MenuItem _levelItem = Info("");
     private readonly MenuItem _outputItem = Info("");
     private MenuItem _soundSettingsItem = null!;
+    /// <summary>Under the state lines; hidden with them, so a normal menu doesn't start with a line.</summary>
+    private readonly Separator _stateSeparator = new();
     private readonly MenuItem _adjustItem = new() { Header = "Adjust Lyrics" };
     private readonly MenuItem _sourceItem = Info("");
     private MenuItem _earlierItem = null!, _laterItem = null!, _resetOffsetItem = null!, _instrumentalItem = null!, _reloadItem = null!;
@@ -133,11 +134,11 @@ public sealed class AppController : IDisposable
     /// <summary>Now playing (read-only) → this song → what to show → app. Rarely used things live in submenus.</summary>
     private void BuildMenu()
     {
-        // Now playing
-        foreach (var i in new[] { _songItem, _lineItem, _pronunciationLineItem, _statusInfoItem }) _menu.Items.Add(i);
+        // State (the song and its lyrics are in the tooltip and the panel, not repeated here)
+        foreach (var i in new[] { _songItem, _statusInfoItem }) _menu.Items.Add(i);
         _soundSettingsItem = Item("Open Sound Settings…", OpenFixSettings);
         _menu.Items.Add(_soundSettingsItem);
-        _menu.Items.Add(new Separator());
+        _menu.Items.Add(_stateSeparator);
 
         // This song
         _menu.Items.Add(Item("Show All Lyrics…", ShowLyricsWindow));
@@ -170,6 +171,7 @@ public sealed class AppController : IDisposable
         foreach (var (mode, title) in new[]
                  {
                      (ListenMode.SystemAudio, "PC Audio"), (ListenMode.Microphone, "Microphone"), (ListenMode.Both, "PC Audio, Then Microphone"),
+                     (ListenMode.PearDesktop, "YouTube Music App (Pear Desktop), Then PC Audio"),
                  })
         {
             var m = mode;
@@ -179,6 +181,8 @@ public sealed class AppController : IDisposable
         }
         _listenItems[ListenMode.Microphone].ToolTip = "Recognise music playing around you (café, office, TV)";
         _listenItems[ListenMode.Both].ToolTip = "What the PC plays while it plays; the microphone when the PC is quiet";
+        _listenItems[ListenMode.PearDesktop].ToolTip = "Exact song and position from the Pear Desktop app (turn on its API Server "
+            + "plugin); Shazam on what the PC plays when it isn't playing";
         _menu.Items.Add(listen);
         _menu.Items.Add(new Separator());
 
@@ -217,10 +221,7 @@ public sealed class AppController : IDisposable
         SetText(_levelItem, $"Audio level: {s.LevelDb:0} dB{(s.LevelDb <= -119 ? " (no signal)" : "")}");
         var output = CaptureInUse()?.Output();
         var what = _source?.Input == AudioInput.Microphone ? "Microphone" : "Output";
-        SetText(_outputItem, output is null ? $"{what}: —" : $"{what}: {output.Device}{(output.Muted ? " (muted)" : "")}");
-        if (s.Track is { } t && s.Status != PlaybackStatus.Idle)
-            SetText(_songItem, $"{t.Title} — {t.Artist}  ·  {Sika.Core.Lyrics.LyricsTiming.Clock(s.Position)}");
-    }
+        SetText(_outputItem, output is null ? $"{what}: —" : $"{what}: {output.Device}{(output.Muted ? " (muted)" : "")}");    }
 
     private void RefreshHistory()
     {
@@ -256,6 +257,8 @@ public sealed class AppController : IDisposable
                     _ => new WasapiLoopbackSource(),
                 };
                 _source = source;
+                // Pear Desktop leads while it plays (the engine ignores the media controls meanwhile); the PC otherwise.
+                IPlayerLink? player = mode == ListenMode.PearDesktop ? new PearDesktopLink(_paths.PearDesktopToken) : null;
                 if (mode != ListenMode.Microphone)
                 {
                     // The PC's media controls say nothing about music in the room: no hint while on the microphone.
@@ -263,7 +266,7 @@ public sealed class AppController : IDisposable
                     var media = _media;
                     options.MediaHint = () => _settings.UseMediaControls && source.Input == AudioInput.SystemAudio ? media.Current : null;
                 }
-                _engine = NowPlayingEngine.Standard(_paths, _source, options);
+                _engine = NowPlayingEngine.Standard(_paths, _source, options, player);
             }
             _engine.Changed += Render;
             _engine.Start();
@@ -307,19 +310,20 @@ public sealed class AppController : IDisposable
 
     private void Render(NowPlaying np)
     {
-        if (np.Track is { } track)
-            SetText(_songItem, $"{track.Title} — {track.Artist}");
-        else
-            SetText(_songItem, np.Status == PlaybackStatus.Idle ? "Not listening" : np.IsIdentifying ? "Identifying song…" : "Listening…");
-        SetText(_lineItem, np.IsInstrumental ? "♪ Instrumental" : np.CurrentLine is { } l ? (l.Text.Length == 0 ? "♪" : l.Text) : "");
-        var pron = np.IsInstrumental ? null : np.CurrentLine?.Pronunciation;
-        SetText(_pronunciationLineItem, pron is null ? "" : "   " + pron);
+        // Only while no song is known: what Sika is doing.
+        SetText(_songItem, np.Track is not null ? ""
+            : np.Status == PlaybackStatus.Idle ? "Not listening" : np.IsIdentifying ? "Identifying song…" : "Listening…");
 
         // Only say something here when it isn't the normal "playing with synced lyrics" case.
+        var problem = PlayerProblem(np.Player);
         SetText(_statusInfoItem, (np.Status, np.AudioLooksBlocked) switch
         {
+            _ when problem is not null && !(np.Status == PlaybackStatus.Tracking && !np.FollowingPlayer) => "⚠️ " + problem,
+            (PlaybackStatus.Paused, _) when np.FollowingPlayer => "Paused in YouTube Music",
             (_, true) => np.Input == AudioInput.Microphone ? "⚠️ Sika can’t hear the microphone" : "⚠️ Sika can’t hear your PC",
             (PlaybackStatus.Paused, _) => "Paused (silence)",
+            (PlaybackStatus.Searching, _) when np.Player == PlayerLinkStatus.NotRunning && !np.IsIdentifying =>
+                "Waiting for music (Pear Desktop isn’t running)",
             (PlaybackStatus.Searching, _) => (np.IsIdentifying ? "Identifying…" : "Waiting for music")
                 + (_settings.ListenMode == ListenMode.Both ? (np.Input == AudioInput.Microphone ? " (microphone)" : " (PC audio)") : ""),
             (PlaybackStatus.Uncertain, _) => "Not sure this song is still playing…",
@@ -328,6 +332,8 @@ public sealed class AppController : IDisposable
         });
         SetText(_soundSettingsItem, np.Input == AudioInput.Microphone ? "Open Microphone Settings…" : "Open Sound Settings…");
         _soundSettingsItem.Visibility = np.AudioLooksBlocked ? Visibility.Visible : Visibility.Collapsed;
+        _stateSeparator.Visibility = _songItem.Visibility == Visibility.Collapsed && _statusInfoItem.Visibility == Visibility.Collapsed
+                                     && _soundSettingsItem.Visibility == Visibility.Collapsed ? Visibility.Collapsed : Visibility.Visible;
 
         var hasTrack = np.Track is not null;
         _adjustItem.Header = np.LyricsOffset == 0 ? "Adjust Lyrics" : $"Adjust Lyrics ({np.LyricsOffset:+0.00;-0.00} s)";
@@ -350,6 +356,16 @@ public sealed class AppController : IDisposable
         _lyricsWindow?.Update(np);
         SetAnimating(np.IsIdentifying);
     }
+
+    /// <summary>Something the user must do in Pear Desktop before Sika can follow it.</summary>
+    public static string? PlayerProblem(PlayerLinkStatus? status) => status switch
+    {
+        PlayerLinkStatus.WaitingForApproval => "Click Allow in YouTube Music (Pear Desktop)",
+        // The Mac says "Pause and resume listening to ask again"; the Windows tray has no Pause Listening yet.
+        PlayerLinkStatus.Denied => "Pear Desktop denied access. Quit and reopen Sika to ask again",
+        PlayerLinkStatus.NeedsRestart => "Quit and reopen YouTube Music (Pear Desktop) once to get the song position",
+        _ => null,
+    };
 
     private void Refresh()
     {
@@ -415,7 +431,7 @@ public sealed class AppController : IDisposable
             $"Sika {Version} (Windows)",
             $"{Environment.OSVersion.VersionString} ({System.Runtime.InteropServices.RuntimeInformation.OSArchitecture})",
             $"status: {s.Status}{(s.IsIdentifying ? " (identifying)" : "")}{(s.AudioLooksBlocked ? (mic ? " — CAN'T HEAR THE MICROPHONE" : " — CAN'T HEAR THE PC") : "")}",
-            $"listen to: {_settings.ListenMode}; in use now: {(mic ? "microphone" : "system audio")}{(mic && MicrophoneAccess.IsBlocked() ? " (blocked in Windows privacy settings)" : "")}",
+            $"listen to: {_settings.ListenMode}; in use now: {(s.FollowingPlayer ? "Pear Desktop" : mic ? "microphone" : "system audio")}{(s.Player is { } ps ? $" (Pear Desktop: {ps})" : "")}{(mic &&MicrophoneAccess.IsBlocked() ? " (blocked in Windows privacy settings)" : "")}",
             $"audio capture: {_engine?.CaptureStatus.ToString() ?? "-"}; {(mic ? "microphone" : "output")}: {(output is null ? "-" : $"{output.Device}, {output.Format}, muted={output.Muted}, volume={output.Volume:0.00}")}",
             $"audio level: {s.LevelDb:0} dBFS",
             $"track: {(s.Track is { } t ? $"{t.Title} — {t.Artist} [{t.Id}] isrc={t.Isrc ?? "-"}" : "none")}",

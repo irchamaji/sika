@@ -20,6 +20,8 @@ public sealed class AppPaths(string? root = null)
     public string Settings => Path.Combine(Root, "settings.json");
     /// <summary>Drop your own .lrc files here ("Artist - Title.lrc" or "Title.lrc"); they win over online lyrics.</summary>
     public string LocalLyrics => Path.Combine(Root, "Lyrics");
+    /// <summary>Access token Pear Desktop gave Sika.</summary>
+    public string PearDesktopToken => Path.Combine(Root, "pear-desktop-token");
 }
 
 public static class JsonFile

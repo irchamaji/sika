@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using Sika.Core.Audio;
 using Sika.Core.Lyrics;
+using Sika.Core.Player;
 using Sika.Core.Playback;
 using Sika.Core.Recognition;
+using Sika.Core.Store;
 using Sika.Core.Support;
 #if WINDOWS
 using NAudio.Wave;
@@ -15,7 +17,9 @@ sika-cli: debug tool for the Sika engine (Windows port)
   sika-cli recognize <audio-file> [startSec=30] [lengthSec=10]   (WAV anywhere; mp3/m4a/… on Windows)
   sika-cli lyrics "<title>" "<artist>" [lines=8]                  (shows pronunciation for non-Latin lyrics)
   sika-cli romanize "<text>" [ja|zh]                             (pronunciation in Latin letters)
-  sika-cli listen [--interval 10] [--seconds N] [--mic|--both]    (Windows: live, from what the PC plays, the microphone, or both)
+  sika-cli listen [--interval 10] [--seconds N] [--mic|--both|--pear]
+      (Windows: live, from what the PC plays, the microphone, or both.
+       --pear: follow Pear Desktop's API Server while it plays, else the PC. Shares the app's token.)
   sika-cli loopback-test                                          (Windows: plays a tone and checks capture hears it)
   sika-cli devices                                                (Windows: default output device and mute state)
   sika-cli media [seconds=20]                                     (Windows: what the media controls say is playing)
@@ -136,7 +140,8 @@ static async Task<int> Listen(string[] a)
     double? seconds = null;
     var mic = a.Contains("--mic");
     var both = a.Contains("--both");
-    a = a.Where(x => x is not ("--mic" or "--both")).ToArray();
+    var pear = a.Contains("--pear");
+    a = a.Where(x => x is not ("--mic" or "--both" or "--pear")).ToArray();
     for (var i = 0; i + 1 < a.Length; i += 2)
     {
         switch (a[i])
@@ -152,9 +157,16 @@ static async Task<int> Listen(string[] a)
     using var sourceLifetime = (IDisposable)source;
     using var media = new WinMediaSessions();
     if (!mic) options.MediaHint = () => source.Input == AudioInput.SystemAudio ? media.Current : null;
-    var engine = new NowPlayingEngine(source, options: options);
+    IPlayerLink? player = pear ? new PearDesktopLink(new AppPaths().PearDesktopToken) : null;
+    var engine = new NowPlayingEngine(source, options: options, player: player);
+    string? lastSong = null;
     engine.Changed += np =>
     {
+        if (np.Track is { } t && t.Id != lastSong)
+        {
+            lastSong = t.Id;
+            Console.WriteLine($"🎵 {t.Title} — {t.Artist}{(np.FollowingPlayer ? " (Pear Desktop)" : "")}");
+        }
         if (np.CurrentLine is { } line)
             Console.WriteLine($"   {(int)line.Time / 60}:{line.Time % 60:00.0}  {(line.Text.Length == 0 ? "♪" : line.Text)}" +
                               (line.Pronunciation is { } p ? $"   ({p})" : ""));
