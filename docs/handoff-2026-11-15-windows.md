@@ -68,6 +68,17 @@ entries are under `[Unreleased]`.
   microphone input has no voice processing either, so this brings Windows in line; worth checking that the
   Mac still matches as well on a MacBook mic. New `sika-cli record <dir> [s] [--mic]` (Windows only) for this.
 
+## PLAYER_INFO position: no longer used (Windows and Mac source)
+
+Difference 2 above happened for real in the tray app: after a song change Pear Desktop sent PLAYER_INFO
+and Sika put "Minor Days" (245 s long) at **822.1 s** until the next tick 1.6 s later. With the user's
+agreement, `PearDesktopModel` now ignores the PLAYER_INFO position (like PLAYER_STATE_CHANGED's): it only
+sets playing/paused, and the first tick (≤ 1 s) sets the position. Changed in **both**
+`windows/src/Sika.Core/Player/PearDesktop.cs` and `Sources/SikaCore/Player/PearDesktop.swift`, with a new
+test `infoPositionIsNotTrusted` in both test suites. **The Swift change was written on Windows and has not
+been compiled or run: run `swift test` on the Mac first.** Checked live on Windows: connecting mid-song waited
+0.66 s for the first tick, then 228.4 s; `next` went to the new song at 0.0 s.
+
 ## Left for later
 
 - A person should open the tray menu once in Pear mode (state line hidden while a song plays, warnings when

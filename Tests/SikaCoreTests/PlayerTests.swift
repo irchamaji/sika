@@ -138,6 +138,24 @@ import Testing
         #expect(late.status == .needsRestart && !late.canLead)
     }
 
+    /// Seen live on Windows: after a song change, PLAYER_INFO said 822.1 s for a 245 s song (video-element time).
+    @Test func infoPositionIsNotTrusted() throws {
+        var m = PearDesktopModel()
+        m.apply(.info(song: PearSong(title: "Escape", artist: "Muse", songDuration: 211, videoId: "e"),
+                      isPlaying: true, position: 40), at: t0)
+        for n in 41...43 { m.apply(.position(Double(n)), at: t0.addingTimeInterval(Double(n - 40) + 0.1)) }
+        m.apply(.info(song: PearSong(title: "Minor Days", artist: "Soundlanding", songDuration: 245, videoId: "m"),
+                      isPlaying: true, position: 822.1), at: t0.addingTimeInterval(4))
+        let snap = m.snapshot(status: .connected, at: t0.addingTimeInterval(4.5))
+        #expect(snap.canLead && snap.isPlaying && snap.position == nil)            // no position until a tick
+        m.apply(.position(83), at: t0.addingTimeInterval(5))
+        var pos = try #require(m.snapshot(status: .connected, at: t0.addingTimeInterval(5.5)).position)
+        #expect(abs(pos - 83.5) < 0.001)
+        m.apply(.info(song: m.song, isPlaying: false, position: 900), at: t0.addingTimeInterval(6))   // same song, paused
+        pos = try #require(m.snapshot(status: .connected, at: t0.addingTimeInterval(30)).position)
+        #expect(abs(pos - 84) < 0.001)                                             // frozen at the estimate
+    }
+
     @Test func emptyInfoMeansNothingPlays() {
         var m = PearDesktopModel()
         m.apply(.info(song: nil, isPlaying: false, position: 0), at: t0)

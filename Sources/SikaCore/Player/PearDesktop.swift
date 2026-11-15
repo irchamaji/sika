@@ -6,7 +6,8 @@ import Foundation
 
 /// One WebSocket message from Pear Desktop's API server (`/api/v1/ws`).
 public enum PearEvent: Sendable, Equatable {
-    /// Sent once on connect: the current state.
+    /// Sent on connect (and sometimes on a song change): the current state. Its position is the video
+    /// element's time, like `.state`'s: not trusted.
     case info(song: PearSong?, isPlaying: Bool, position: Double)
     /// A new song started (position 0).
     case videoChanged(PearSong)
@@ -83,11 +84,13 @@ public struct PearDesktopModel: Sendable, Equatable {
 
     public mutating func apply(_ event: PearEvent, at date: Date) {
         switch event {
-        case .info(let s, let playing, let position):
+        case .info(let s, let playing, _):
             guard let s else { song = nil; clock = TickLock(); return }
             if s.videoId != song?.videoId { clock.newSong(playing: playing) }
             song = s
-            clock.setPlaying(playing, position: position, at: date)
+            // Its position is video-element time too (seen on Windows: 822.1 s into a 245 s song after a song
+            // change), so it only says playing or paused; the next tick (within a second) says where.
+            clock.setPlaying(playing, position: nil, at: date)
             lastReport = date
         case .videoChanged(let s):
             song = s

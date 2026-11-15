@@ -37,6 +37,11 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
   delivers and what the engine hears, and asks Shazam about each.
 
 ### Fixed
+- **Pear Desktop: lyrics jumped far ahead for a moment after a song change**
+  (Mac and Windows): Pear Desktop's PLAYER_INFO message carries the video
+  element's time too (seen: 822 s into a 245 s song). Only its whole-second
+  ticks set the position now; after connecting or a song change the lyrics
+  wait for the first tick (under a second).
 - **Listening to the microphone recognised nothing on laptops with a
   microphone array** (Windows): the driver's voice processing gated music out
   and cut everything above ~4 kHz (Intel Smart Sound on an Acer TravelMate).

@@ -164,6 +164,24 @@ public class PearDesktopTests
         Assert.True(late.Status == PlayerLinkStatus.NeedsRestart && !late.CanLead);
     }
 
+    /// <summary>Seen live: after a song change, PLAYER_INFO said 822.1 s for a 245 s song (video-element time).</summary>
+    [Fact]
+    public void InfoPositionIsNotTrusted()
+    {
+        var m = new PearDesktopModel();
+        m.Apply(new PearEvent.Info(new PearSong("Escape", "Muse", SongDuration: 211, VideoId: "e"), true, 40), T0);
+        for (var n = 41; n <= 43; n++) m.Apply(new PearEvent.PositionChanged(n), T0.AddSeconds(n - 40 + 0.1));
+        m.Apply(new PearEvent.Info(new PearSong("Minor Days", "Soundlanding", SongDuration: 245, VideoId: "m"), true, 822.1), T0.AddSeconds(4));
+        var snap = m.Snapshot(PlayerLinkStatus.Connected, T0.AddSeconds(4.5));
+        Assert.True(snap.CanLead && snap.IsPlaying && snap.Position is null);           // no position until a tick
+        m.Apply(new PearEvent.PositionChanged(83), T0.AddSeconds(5));
+        var pos = m.Snapshot(PlayerLinkStatus.Connected, T0.AddSeconds(5.5)).Position!.Value;
+        Assert.True(Math.Abs(pos - 83.5) < 0.001, $"{pos}");
+        m.Apply(new PearEvent.Info(m.Song, false, 900), T0.AddSeconds(6));               // same song, paused
+        pos = m.Snapshot(PlayerLinkStatus.Connected, T0.AddSeconds(30)).Position!.Value;
+        Assert.True(Math.Abs(pos - 84) < 0.001, $"{pos}");                               // frozen at the estimate
+    }
+
     [Fact]
     public void EmptyInfoMeansNothingPlays()
     {

@@ -13,7 +13,8 @@ namespace Sika.Core.Player;
 /// <summary>One WebSocket message from Pear Desktop's API server (<c>/api/v1/ws</c>).</summary>
 public abstract record PearEvent
 {
-    /// <summary>Sent once on connect: the current state.</summary>
+    /// <summary>Sent on connect (and sometimes on a song change): the current state. Its position is the video
+    /// element's time, like <see cref="State"/>'s: not trusted.</summary>
     public sealed record Info(PearSong? Song, bool IsPlaying, double Position) : PearEvent;
     /// <summary>A new song started (position 0).</summary>
     public sealed record VideoChanged(PearSong Song) : PearEvent;
@@ -106,7 +107,9 @@ public sealed class PearDesktopModel
                 if (info.Song is not { } s) { Song = null; Clock = new TickLock(); return; }
                 if (s.VideoId != Song?.VideoId) Clock.NewSong(info.IsPlaying);
                 Song = s;
-                Clock.SetPlaying(info.IsPlaying, info.Position, date);
+                // Its position is video-element time too (seen: 822.1 s into a 245 s song after a song change),
+                // so it only says playing or paused; the next tick (within a second) says where.
+                Clock.SetPlaying(info.IsPlaying, null, date);
                 _lastReport = date;
                 break;
             case PearEvent.VideoChanged vc:
