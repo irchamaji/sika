@@ -33,6 +33,17 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
   menu says "Listening paused". Choosing another Listen To mode while paused
   takes effect on Resume. Not remembered across launches.
 
+- `sika-cli record <dir> [seconds] [--mic]` (Windows): saves what the capture
+  delivers and what the engine hears, and asks Shazam about each.
+
+### Fixed
+- **Listening to the microphone recognised nothing on laptops with a
+  microphone array** (Windows): the driver's voice processing gated music out
+  and cut everything above ~4 kHz (Intel Smart Sound on an Acer TravelMate).
+  Sika now asks Windows for a raw microphone stream when the device offers
+  one, like the Mac's unprocessed input: the same song went from no match to a
+  match in about 10 s.
+
 ### Changed
 - **Shorter tray menu** (Windows), as on the Mac: no song title and current
   lyric line at the top; the state line only shows while no song is known or

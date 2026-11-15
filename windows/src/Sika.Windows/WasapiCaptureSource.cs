@@ -237,7 +237,17 @@ public sealed class WasapiMicrophoneSource : WasapiCaptureSource
 {
     protected override DataFlow Flow => DataFlow.Capture;
     protected override string Kind => "microphone";
-    protected override WasapiCapture CreateCapture(MMDevice device) => new WasapiCapture(device);
+    protected override WasapiCapture CreateCapture(MMDevice device)
+    {
+        var capture = new WasapiCapture(device);
+        // Laptop microphone arrays clean up speech: noise suppression gates music out and cuts everything above
+        // ~4 kHz (measured on an Acer TravelMate with Intel Smart Sound: gaps of digital silence mid-song and
+        // −20…−40 dB above 4 kHz, so Shazam never matched). Raw mode skips that processing, like the Mac's
+        // microphone input, which has no voice processing either.
+        if (RawCapture.TryEnable(capture, device)) Log.Info("audio: microphone in raw mode (no voice processing)");
+        return capture;
+    }
+
     public override AudioInput Input => AudioInput.Microphone;
 
     public override CaptureStatus Status => MicrophoneAccess.IsBlocked() ? CaptureStatus.Failed : base.Status;

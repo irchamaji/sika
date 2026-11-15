@@ -62,8 +62,11 @@ entries are under `[Unreleased]`.
   it, difference 1 is gone: the "denied" wording is the Mac's again (Resume starts a new Pear Desktop link,
   which asks again). Pause and Resume were clicked through in the tray on the PC (Pear mode) and work.
 - **Pronunciation layout (0.6.0+8)** checked with `--render-preview`: matches the Mac layout.
-- **Microphone / both (0.5.0+6)**: switching works; the microphone itself delivers digital silence on this PC
-  (likely a hardware mute), so recognition from the room is unchecked. See windows-port.md §8.
+- **Microphone / both (0.5.0+6)**: switching works. The laptop's mic array (Intel Smart Sound) applies voice
+  processing that gated music out and cut the highs, so Shazam never matched; Windows now opens the
+  microphone in raw mode (`Sika.Windows/RawCapture.cs`) and a song from a phone matched in ~10 s. The Mac's
+  microphone input has no voice processing either, so this brings Windows in line; worth checking that the
+  Mac still matches as well on a MacBook mic. New `sika-cli record <dir> [s] [--mic]` (Windows only) for this.
 
 ## Left for later
 

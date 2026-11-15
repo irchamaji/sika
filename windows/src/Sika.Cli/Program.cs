@@ -20,7 +20,8 @@ sika-cli: debug tool for the Sika engine (Windows port)
   sika-cli listen [--interval 10] [--seconds N] [--mic|--both|--pear]
       (Windows: live, from what the PC plays, the microphone, or both.
        --pear: follow Pear Desktop's API Server while it plays, else the PC. Shares the app's token.)
-  sika-cli loopback-test                                          (Windows: plays a tone and checks capture hears it)
+  sika-cli record <dir> [seconds=10] [--mic]                      (Windows: saves raw + engine audio, asks Shazam per channel)
+  sika-cli loopback-test                                         (Windows: plays a tone and checks capture hears it)
   sika-cli devices                                                (Windows: default output device and mute state)
   sika-cli media [seconds=20]                                     (Windows: what the media controls say is playing)
 
@@ -42,6 +43,7 @@ return args.FirstOrDefault() switch
 #if WINDOWS
     "listen" => await Listen(a),
     "loopback-test" => await LoopbackTest(),
+    "record" => await Record(a),
     "devices" => Devices(),
     "media" => await Media(a),
 #endif
@@ -178,6 +180,79 @@ static async Task<int> Listen(string[] a)
     Console.WriteLine($"status={final.Status} track={(final.Track is { } t ? $"{t.Title} — {t.Artist}" : "none")} level={final.LevelDb:0} dB");
     engine.Stop(stopAudio: true);
     return final.Track is null ? 1 : 0;
+}
+
+/// <summary>Records what a capture delivers (raw, as Windows gives it) and what the engine hears (16 kHz mono),
+/// then asks Shazam about the engine's clip and about each raw channel on its own. Shows whether a failure to
+/// recognise comes from the sound itself or from turning it into mono.</summary>
+static async Task<int> Record(string[] a)
+{
+    var mic = a.Contains("--mic");
+    a = a.Where(x => x != "--mic").ToArray();
+    var dir = a.Length > 0 ? a[0] : ".";
+    var seconds = a.Length > 1 ? double.Parse(a[1]) : 10;
+    Directory.CreateDirectory(dir);
+
+    using var enumerator = new NAudio.CoreAudioApi.MMDeviceEnumerator();
+    var device = enumerator.GetDefaultAudioEndpoint(mic ? NAudio.CoreAudioApi.DataFlow.Capture : NAudio.CoreAudioApi.DataFlow.Render,
+                                                    NAudio.CoreAudioApi.Role.Multimedia);
+    using var raw = mic ? new NAudio.CoreAudioApi.WasapiCapture(device) : new WasapiLoopbackCapture(device);
+    var fmt = raw.WaveFormat;
+    var rawPath = Path.Combine(dir, "raw.wav");
+    var perChannel = Enumerable.Range(0, fmt.Channels).Select(_ => new List<float>()).ToArray();
+    using (var writer = new WaveFileWriter(rawPath, fmt))
+    {
+        raw.DataAvailable += (_, e) =>
+        {
+            writer.Write(e.Buffer, 0, e.BytesRecorded);
+            if (fmt.Encoding != WaveFormatEncoding.IeeeFloat && fmt is not WaveFormatExtensible { BitsPerSample: 32 }) return;
+            var n = e.BytesRecorded / 4;
+            for (var i = 0; i < n; i++) perChannel[i % fmt.Channels].Add(BitConverter.ToSingle(e.Buffer, i * 4));
+        };
+
+        // The engine's view, through the same source class Sika uses.
+        IAudioSource source = mic ? new WasapiMicrophoneSource() : new WasapiLoopbackSource();
+        var engineView = new List<short>();
+        source.Start(s => { lock (engineView) engineView.AddRange(s); });
+        raw.StartRecording();
+        Console.WriteLine($"recording {seconds:0} s from {device.FriendlyName} ({fmt})…");
+        await Task.Delay(TimeSpan.FromSeconds(seconds));
+        raw.StopRecording();
+        source.Stop();
+        (source as IDisposable)?.Dispose();
+
+        short[] clip;
+        lock (engineView) clip = engineView.ToArray();
+        using (var w = new WaveFileWriter(Path.Combine(dir, "engine.wav"), new WaveFormat(16_000, 16, 1)))
+            foreach (var s in clip) w.WriteSample(s / 32768f);
+        Console.WriteLine($"saved {rawPath} and engine.wav");
+
+        async Task Try(string what, short[] samples)
+        {
+            var take = samples.Length > 12 * 16_000 ? samples[^(12 * 16_000)..] : samples;
+            var level = AudioRing.LevelDb(take);
+            string answer;
+            try
+            {
+                answer = await new ShazamRecognizer().RecognizeAsync(take) switch
+                {
+                    RecognitionResult.Match m => $"MATCH {m.Track.Title} — {m.Track.Artist}",
+                    _ => "no match",
+                };
+            }
+            catch (Exception e) { answer = $"error: {e.Message}"; }
+            Console.WriteLine($"  {what,-14} level {level,6:0.0} dBFS  →  {answer}");
+        }
+        await Try("engine (mono)", clip);
+        for (var c = 0; c < fmt.Channels; c++)
+            await Try($"channel {c + 1}", new To16kMono(fmt.SampleRate, 1).Convert(perChannel[c].ToArray()));
+        if (fmt.Channels == 2)
+        {
+            var diff = perChannel[0].Zip(perChannel[1], (l, r) => (l - r) / 2).ToArray();
+            await Try("L − R", new To16kMono(fmt.SampleRate, 1).Convert(diff));
+        }
+    }
+    return 0;
 }
 
 /// <summary>Plays a 1 kHz tone through the default output while capturing loopback; checks level and pitch.</summary>
