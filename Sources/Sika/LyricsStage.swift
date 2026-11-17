@@ -15,6 +15,8 @@ struct StageActions {
     var later: () -> Void = {}
     var useLyrics: (Lyrics) -> Void = { _ in }
     var close: () -> Void = {}
+    /// Makes the lyrics window the key window; true if it already was.
+    var focus: () -> Bool = { true }
 }
 
 final class StageModel: ObservableObject {
@@ -219,7 +221,14 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
         let actions = StageActions(openPrivacySettings: openPrivacySettings,
                                    toggleFullScreen: { [weak w] in w?.toggleFullScreen(nil) },
                                    earlier: earlier, later: later, useLyrics: useLyrics,
-                                   close: { [weak self] in self?.settings.stageVisible = false })
+                                   close: { [weak self] in self?.settings.stageVisible = false },
+                                   focus: { [weak self] in
+                                       guard let w = self?.window else { return true }
+                                       if NSApp.isActive && w.isKeyWindow { return true }
+                                       NSApp.activate(ignoringOtherApps: true)
+                                       w.makeKeyAndOrderFront(nil)
+                                       return false
+                                   })
         let host = NSHostingView(rootView: LyricsStageView(model: model, settings: settings, actions: actions))
         host.sizingOptions = []                      // the window decides its size, not the SwiftUI content
         w.contentView = host
@@ -296,6 +305,8 @@ struct LyricsStageView: View {
     @State private var hideControls: DispatchWorkItem?
     @State private var showAppearance = false
     @State private var showVersions = false
+    /// The pointer is over the bottom bar: keep it.
+    @State private var overBar = false
 
     private var np: NowPlaying { model.sample ?? model.state }
     private var size: CGFloat { CGFloat(settings.stageFontSize) }
@@ -466,7 +477,7 @@ struct LyricsStageView: View {
                     .help("Lyrics timing for this song")
                 controlButton("plus", "Lyrics earlier (+0.25 s)", actions.earlier)
                 divider
-                controlButton("music.note.list", "Find another version of the lyrics") { showVersions.toggle() }
+                controlButton("music.note.list", "Find another version of the lyrics") { present($showVersions) }
                     .popover(isPresented: $showVersions, arrowEdge: .top) {
                         if let track = np.track {
                             LyricsVersionsView(track: track, current: np.lyrics?.source, use: actions.useLyrics,
@@ -475,7 +486,7 @@ struct LyricsStageView: View {
                         }
                     }
             }
-            controlButton("textformat.size", "Appearance") { showAppearance.toggle() }
+            controlButton("textformat.size", "Appearance") { present($showAppearance) }
                 .popover(isPresented: $showAppearance, arrowEdge: .top) {
                     StageAppearanceForm(settings: settings, replayIntro: model.replayIntro)
                         .frame(width: 380, height: 560)
@@ -489,10 +500,21 @@ struct LyricsStageView: View {
         .background(Capsule().fill(.black.opacity(0.35)))
         .background(Capsule().fill(.ultraThinMaterial))
         .overlay(Capsule().strokeBorder(.white.opacity(0.1)))
+        .onHover { overBar = $0; poke() }
         .padding(.bottom, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .opacity(controlsVisible || showAppearance || showVersions ? 1 : 0)
         .animation(.easeOut(duration: 0.3), value: controlsVisible)
+        .onChange(of: showAppearance) { poke() }                 // popover closed: count the pause from now
+        .onChange(of: showVersions) { poke() }
+    }
+
+    /// Opens a popover. When the window isn't focused yet, the click first focuses it, and that
+    /// activation would close a popover opened in the same moment: focus first, open a moment later.
+    private func present(_ shown: Binding<Bool>) {
+        if shown.wrappedValue { shown.wrappedValue = false; return }
+        if actions.focus() { shown.wrappedValue = true; return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { shown.wrappedValue = true }
     }
 
     private var divider: some View {
@@ -500,7 +522,7 @@ struct LyricsStageView: View {
     }
 
     private func controlButton(_ symbol: String, _ help: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button(action: { poke(); action() }) {                     // a click counts as activity
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .semibold))
                 .frame(width: 30, height: 30)
@@ -516,7 +538,7 @@ struct LyricsStageView: View {
         if !controlsVisible { controlsVisible = true }
         hideControls?.cancel()
         let work = DispatchWorkItem { [model] in
-            guard !showAppearance, !showVersions else { return }
+            guard !showAppearance, !showVersions, !overBar else { return }   // not under the pointer
             controlsVisible = false
             if model.isFullScreen { NSCursor.setHiddenUntilMouseMoves(true) }
         }

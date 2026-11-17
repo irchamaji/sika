@@ -15,6 +15,17 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+## [0.9.4+17] - 2026-11-17
+
+### Fixed
+- **Lyrics window bar hid while in use** (Mac): it hid 2.5 s after the
+  pointer last moved, even while you kept clicking − / +. Clicks now count as
+  activity, and the bar stays while the pointer is over it.
+- **Appearance / versions popover flashed shut** (Mac): with the window not
+  focused, the first click opened the popover and the window's activation
+  closed it at once. The click now focuses the window first and opens the
+  popover a moment later.
+
 ## [0.9.3+16] - 2026-11-17
 
 ### Changed
