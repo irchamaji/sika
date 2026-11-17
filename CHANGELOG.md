@@ -15,6 +15,16 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+## [0.9.8+21] - 2026-11-17
+
+### Fixed
+- **Lyrics window buttons needed two clicks while it looked focused** (Mac):
+  with an Aa or versions popover open, the popover has the keyboard, so the
+  0.9.7 first-click rule swallowed the click on the bar. A click while one of
+  the window's own popovers (or sheets) is focused now closes it and reaches
+  the button. Each first click is logged (app active, key window, used or
+  not) to find any other case.
+
 ## [0.9.7+20] - 2026-11-17
 
 ### Changed

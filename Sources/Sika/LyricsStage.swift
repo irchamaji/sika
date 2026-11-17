@@ -143,11 +143,31 @@ final class StageWindow: NSWindow {
     }
 }
 
-/// Like any Mac window: a click on the lyrics window while it isn't focused only focuses it (the
-/// standard "first mouse" rule); the next click uses the control. NSHostingView takes the first
-/// click by default, which opened a popover that the window's activation then closed.
+/// Like any Mac window: a click on the lyrics window while another app (or another Sika window) is
+/// focused only focuses it (the standard "first mouse" rule); the next click uses the control.
+/// NSHostingView takes the first click by default, which opened a popover that the window's
+/// activation then closed.
+///
+/// Exception: when one of this window's own popovers has the keyboard (its window is a child of
+/// ours), the window still looks focused, so the click closes the popover and reaches the control.
 final class StageHostingView<Content: View>: NSHostingView<Content> {
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        let key = NSApp.keyWindow
+        let accept = window.map { mine in key.map { Self.belongs($0, to: mine) } ?? false } ?? false
+        Log.info("stage: first click (app \(NSApp.isActive ? "active" : "inactive"), key window "
+                 + "\(key.map { String(describing: type(of: $0)) } ?? "none")) → \(accept ? "used" : "only focuses")")
+        return accept
+    }
+
+    /// `window` is `mine` or one of its child windows (a popover, a sheet), at any depth.
+    private static func belongs(_ window: NSWindow, to mine: NSWindow) -> Bool {
+        var w: NSWindow? = window
+        while let c = w {
+            if c === mine { return true }
+            w = c.parent ?? c.sheetParent
+        }
+        return false
+    }
 }
 
 /// Owns the lyrics window. The menu toggle (AppSettings.stageVisible) is the one switch: closing the
