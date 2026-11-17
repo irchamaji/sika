@@ -8,6 +8,19 @@ A replacement for **Dynamic Lyrics** (`com.bing.lyrics`, Mac App Store id 647612
 - **Prototype:** [prototype/](prototype/README.md): the original proof-of-concept CLI, superseded by the package below.
 - **Research:** the reverse-engineering docs below.
 
+## What it does (Mac)
+
+Current version and every change: [CHANGELOG.md](CHANGELOG.md).
+
+- **Recognises the song** with Shazam on what the Mac plays, the microphone, or both; or takes song and exact position from the YouTube Music app Pear Desktop. Pause Listening stops all capture.
+- **Synced lyrics** from LRCLIB or your own `.lrc` files, with pronunciation (romanised) for Japanese, Korean and Chinese.
+- **Where the lyrics show:**
+  - the menu bar;
+  - a floating panel (karaoke scroll, its own look in Settings → Lyrics Panel);
+  - **the lyrics window** (menu → Show Lyrics Window, off by default): every line, large, Apple Music style, full screen with F / ⌃⌘F / the green button. The song's title card animates into the first line (Rise, Fade, Zoom or None). Look and intro animation in Settings → Lyrics Window or the Aa button; timing, versions and full screen in the bar at the bottom;
+  - Show All Lyrics… (timing editor: click the line being sung to sync).
+- **Fixing lyrics:** − / + moves the lyrics 0.25 s; **Find Another Version…** lists the other LRCLIB versions (length vs the song's, synced or plain) and uses one with a click. Timing, Instrumental and the picked version are remembered per song, also when it plays again from another video or a Shazam match.
+
 ## Build, test, run
 
 Needs macOS 14.2+ and the Command Line Tools. The scripts use `DEVELOPER_DIR=/Library/Developer/CommandLineTools`, so the Xcode licence isn't needed.
