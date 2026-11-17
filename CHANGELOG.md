@@ -15,6 +15,16 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+## [0.9.5+18] - 2026-11-17
+
+### Fixed
+- **Popover still flashed shut on the first click** (Mac): 0.9.4's check
+  ("is the window focused?") already said yes, because a click makes the
+  window key on mouse down, while the activation still settles after the
+  button fires. Now the window counts as focused only 0.6 s after it (or the
+  app) became active; until then the popover opens 0.35 s later. And a popover
+  that closes by itself within 0.5 s of opening opens again, once.
+
 ## [0.9.4+17] - 2026-11-17
 
 ### Fixed

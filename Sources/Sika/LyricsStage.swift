@@ -176,7 +176,13 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
         introObserver = settings.$stageIntro.dropFirst().removeDuplicates().sink { [weak self] _ in
             DispatchQueue.main.async { self?.replayIntro() }       // @Published fires before the value is stored
         }
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.lastFocusAt = Date()
+        }
     }
+
+    private var activeObserver: NSObjectProtocol?
 
     /// Settings → Lyrics Window → Replay, and a new intro choice. Only while the window is open.
     func replayIntro() {
@@ -222,13 +228,7 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
                                    toggleFullScreen: { [weak w] in w?.toggleFullScreen(nil) },
                                    earlier: earlier, later: later, useLyrics: useLyrics,
                                    close: { [weak self] in self?.settings.stageVisible = false },
-                                   focus: { [weak self] in
-                                       guard let w = self?.window else { return true }
-                                       if NSApp.isActive && w.isKeyWindow { return true }
-                                       NSApp.activate(ignoringOtherApps: true)
-                                       w.makeKeyAndOrderFront(nil)
-                                       return false
-                                   })
+                                   focus: { [weak self] in self?.focusWindow() ?? true })
         let host = NSHostingView(rootView: LyricsStageView(model: model, settings: settings, actions: actions))
         host.sizingOptions = []                      // the window decides its size, not the SwiftUI content
         w.contentView = host
@@ -241,6 +241,24 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
     }
 
     /// The red button: turn the setting off (which hides the window) instead of closing it directly.
+    /// When the window or the app last became active. A click on an unfocused window makes it key
+    /// already on mouse down, but the activation goes on after the button fires and would close a
+    /// popover opened right then; so "focused" means focused a moment ago, not just now.
+    private var lastFocusAt = Date.distantPast
+
+    func windowDidBecomeKey(_ notification: Notification) { lastFocusAt = Date() }
+
+    /// True if the window has been the focused one for a moment; else focuses it and returns false.
+    private func focusWindow() -> Bool {
+        guard let w = window else { return true }
+        if !(NSApp.isActive && w.isKeyWindow) {
+            NSApp.activate(ignoringOtherApps: true)
+            w.makeKeyAndOrderFront(nil)
+            return false
+        }
+        return Date().timeIntervalSince(lastFocusAt) > 0.6
+    }
+
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         settings.stageVisible = false
         hide()
@@ -307,6 +325,7 @@ struct LyricsStageView: View {
     @State private var showVersions = false
     /// The pointer is over the bottom bar: keep it.
     @State private var overBar = false
+    @State private var popoverOpenedAt: Date?
 
     private var np: NowPlaying { model.sample ?? model.state }
     private var size: CGFloat { CGFloat(settings.stageFontSize) }
@@ -505,16 +524,25 @@ struct LyricsStageView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .opacity(controlsVisible || showAppearance || showVersions ? 1 : 0)
         .animation(.easeOut(duration: 0.3), value: controlsVisible)
-        .onChange(of: showAppearance) { poke() }                 // popover closed: count the pause from now
-        .onChange(of: showVersions) { poke() }
+        .onChange(of: showAppearance) { _, open in poke(); reopenIfClosedAtOnce(open, $showAppearance) }
+        .onChange(of: showVersions) { _, open in poke(); reopenIfClosedAtOnce(open, $showVersions) }
     }
 
     /// Opens a popover. When the window isn't focused yet, the click first focuses it, and that
     /// activation would close a popover opened in the same moment: focus first, open a moment later.
     private func present(_ shown: Binding<Bool>) {
-        if shown.wrappedValue { shown.wrappedValue = false; return }
-        if actions.focus() { shown.wrappedValue = true; return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { shown.wrappedValue = true }
+        if shown.wrappedValue { popoverOpenedAt = nil; shown.wrappedValue = false; return }   // closed on purpose
+        let open = { popoverOpenedAt = Date(); shown.wrappedValue = true }
+        if actions.focus() { open(); return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: open)
+    }
+
+    /// Safety net: a popover that closes by itself right after opening (the window's activation
+    /// still settling) opens again, once.
+    private func reopenIfClosedAtOnce(_ isOpen: Bool, _ shown: Binding<Bool>) {
+        guard !isOpen, let t = popoverOpenedAt, Date().timeIntervalSince(t) < 0.5 else { return }
+        popoverOpenedAt = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { shown.wrappedValue = true }
     }
 
     private var divider: some View {
