@@ -15,6 +15,16 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+## [0.9.6+19] - 2026-11-17
+
+### Fixed
+- **Lyrics window popover buttons were slow** (Mac): 0.9.5 delayed a popover
+  whenever the window had become key in the last 0.6 s, which also happens
+  each time a popover closes, so clicks in a focused window waited too. Now
+  the window notes on mouse down whether that click is the one focusing it;
+  only such a click opens its popover a moment later, every other click opens
+  it at once.
+
 ## [0.9.5+18] - 2026-11-17
 
 ### Fixed

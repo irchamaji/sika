@@ -92,6 +92,20 @@ final class StageWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
+    /// When Sika last became the active app.
+    static var appActivatedAt = Date.distantPast
+    /// The last mouse-down came while the window wasn't focused yet: that click focuses it, and the
+    /// activation still settling would close a popover opened by the same click. Decided on mouse
+    /// down (the window is key by the time a button fires), so focused clicks are never delayed.
+    private(set) var clickActivates = false
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown {
+            clickActivates = !NSApp.isActive || !isKeyWindow || Date().timeIntervalSince(Self.appActivatedAt) < 0.3
+        }
+        super.sendEvent(event)
+    }
+
     func hideWindowButtons() {
         for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { standardWindowButton(b)?.isHidden = true }
     }
@@ -177,8 +191,8 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
             DispatchQueue.main.async { self?.replayIntro() }       // @Published fires before the value is stored
         }
         activeObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.lastFocusAt = Date()
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            StageWindow.appActivatedAt = Date()
         }
     }
 
@@ -240,24 +254,16 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
         return w
     }
 
-    /// The red button: turn the setting off (which hides the window) instead of closing it directly.
-    /// When the window or the app last became active. A click on an unfocused window makes it key
-    /// already on mouse down, but the activation goes on after the button fires and would close a
-    /// popover opened right then; so "focused" means focused a moment ago, not just now.
-    private var lastFocusAt = Date.distantPast
-
-    func windowDidBecomeKey(_ notification: Notification) { lastFocusAt = Date() }
-
-    /// True if the window has been the focused one for a moment; else focuses it and returns false.
+    /// False when the click being handled is the one that focuses the window (see
+    /// `StageWindow.clickActivates`); then it also makes sure the window ends up focused.
     private func focusWindow() -> Bool {
-        guard let w = window else { return true }
-        if !(NSApp.isActive && w.isKeyWindow) {
-            NSApp.activate(ignoringOtherApps: true)
-            w.makeKeyAndOrderFront(nil)
-            return false
-        }
-        return Date().timeIntervalSince(lastFocusAt) > 0.6
+        guard let w = window, w.clickActivates || !(NSApp.isActive && w.isKeyWindow) else { return true }
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
+        return false
     }
+
+    /// The red button: turn the setting off (which hides the window) instead of closing it directly.
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         settings.stageVisible = false
