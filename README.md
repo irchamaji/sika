@@ -64,7 +64,7 @@ scripts/install.sh
 - **Git tag** `v<version>+<build>` (e.g. `v0.3.1+4`) on the commit of every installed or distributed build. Tags stay local until you push them.
 - **[CHANGELOG.md](CHANGELOG.md)** lists the changes per build ([Keep a Changelog](https://keepachangelog.com)); new work goes under `[Unreleased]`. It is the one place that states the current version.
 
-For every build you install or hand to someone:
+Not every installed build is a release: `scripts/install.sh` alone installs the current code (changes go under `[Unreleased]`). To cut a release (when decided, e.g. before handing a build to someone):
 
 ```bash
 scripts/bump-build.sh                    # build +1; add --version 0.4.0 for a new feature release

@@ -4,7 +4,7 @@ Read [README.md](README.md) for orientation, build and test steps.
 
 ## Working conventions
 - The user writes in Indonesian; answer in Indonesian. Code, comments and docs are in English.
-- For every build that gets installed: `scripts/bump-build.sh`, a CHANGELOG.md entry, and after the commit `scripts/tag-release.sh` (README → Versioning). `scripts/install.sh` keeps the previous `.app` in `~/Backups/sika/`.
+- Not every build is a release. Build and install (`scripts/install.sh`, keeps the previous `.app` in `~/Backups/sika/`) and note changes under `[Unreleased]` in CHANGELOG.md; cut a release (`scripts/bump-build.sh`, a `[version+build]` CHANGELOG section, `scripts/tag-release.sh` after the commit; README → Versioning) only when the user asks. Offer it first.
 - Commit messages use conventional commits (`feat:`, `fix:`, `docs:`, `chore:`).
 
 ## Windows port (`windows/`)

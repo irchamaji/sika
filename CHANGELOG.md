@@ -15,6 +15,12 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+### Changed
+- **Lyrics window clicks back to 0.9.3** (Mac): the first-click rule of
+  0.9.7–0.9.8 is gone (it made the buttons need two clicks); a click on the
+  unfocused window uses the button again, as in 0.9.3. The bar staying while
+  clicked or hovered (0.9.4) stays.
+
 ## [0.9.8+21] - 2026-11-17
 
 ### Fixed
