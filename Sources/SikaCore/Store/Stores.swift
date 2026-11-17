@@ -68,6 +68,32 @@ public final class TrackPrefsStore: @unchecked Sendable {
         lock.withLock { prefs[trackID] ?? TrackPrefs() }
     }
 
+    /// The same song under any id: a Shazam match, another YouTube video, another upload.
+    /// "song:<primary artist>|<title without (feat.) / - Remastered>", normalised.
+    public static func songKey(for track: RecognizedTrack) -> String {
+        "song:" + LRCLIBProvider.norm(LRCLIBProvider.primaryArtist(track.artist)) + "|"
+            + LRCLIBProvider.norm(LRCLIBProvider.cleanTitle(track.title))
+    }
+
+    /// This exact track's prefs, else what was last set for the same song under another id.
+    public func prefs(for track: RecognizedTrack) -> TrackPrefs {
+        lock.withLock { prefs[track.id] ?? prefs[Self.songKey(for: track)] ?? TrackPrefs() }
+    }
+
+    /// Changes the prefs shown for `track` (see `prefs(for:)`) and saves them under its id and its song key.
+    public func update(_ track: RecognizedTrack, _ change: (inout TrackPrefs) -> Void) {
+        let key = Self.songKey(for: track)
+        let snapshot: [String: TrackPrefs] = lock.withLock {
+            var p = prefs[track.id] ?? prefs[key] ?? TrackPrefs()
+            change(&p)
+            let value: TrackPrefs? = p == TrackPrefs() ? nil : p      // don't store defaults
+            prefs[track.id] = value
+            prefs[key] = value
+            return prefs
+        }
+        JSONFile.save(snapshot, to: url)
+    }
+
     public func update(_ trackID: String, _ change: (inout TrackPrefs) -> Void) {
         let snapshot: [String: TrackPrefs] = lock.withLock {
             var p = prefs[trackID] ?? TrackPrefs()
@@ -143,5 +169,19 @@ public final class LyricsCache: @unchecked Sendable {
 
     public func remove(_ trackID: String) {
         try? FileManager.default.removeItem(at: url(for: trackID))
+    }
+
+    // The lyrics the user picked for a song ("Find Another Version"). Kept per song (any id), never expire.
+
+    public func putChoice(_ lyrics: Lyrics, for track: RecognizedTrack) {
+        put(TrackPrefsStore.songKey(for: track), lyrics)
+    }
+
+    public func choice(for track: RecognizedTrack) -> Lyrics? {
+        get(TrackPrefsStore.songKey(for: track)) ?? nil
+    }
+
+    public func removeChoice(for track: RecognizedTrack) {
+        remove(TrackPrefsStore.songKey(for: track))
     }
 }

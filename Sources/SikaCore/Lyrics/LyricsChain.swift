@@ -26,6 +26,7 @@ public struct CachedLyricsProvider: LyricsProvider {
     public init(_ upstream: LyricsProvider, cache: LyricsCache) { self.upstream = upstream; self.cache = cache }
 
     public func lyrics(for track: RecognizedTrack) async throws -> Lyrics? {
+        if let chosen = cache.choice(for: track) { return chosen }      // the user's pick wins, under any id
         if let cached = cache.get(track.id) { return cached }
         let fresh = try await upstream.lyrics(for: track)
         cache.put(track.id, fresh)

@@ -13,6 +13,7 @@ struct StageActions {
     /// Lyrics earlier / later by 0.25 s (the same as the menu and the panel buttons).
     var earlier: () -> Void = {}
     var later: () -> Void = {}
+    var useLyrics: (Lyrics) -> Void = { _ in }
 }
 
 final class StageModel: ObservableObject {
@@ -100,6 +101,7 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
     private let openPrivacySettings: () -> Void
     private let earlier: () -> Void
     private let later: () -> Void
+    private let useLyrics: (Lyrics) -> Void
     private var window: StageWindow?
     /// Hide was asked while in full screen: leave full screen first, then hide.
     private var hideAfterFullScreen = false
@@ -108,11 +110,12 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
     private var introObserver: AnyCancellable?
 
     init(settings: AppSettings, openPrivacySettings: @escaping () -> Void,
-         earlier: @escaping () -> Void, later: @escaping () -> Void) {
+         earlier: @escaping () -> Void, later: @escaping () -> Void, useLyrics: @escaping (Lyrics) -> Void) {
         self.settings = settings
         self.openPrivacySettings = openPrivacySettings
         self.earlier = earlier
         self.later = later
+        self.useLyrics = useLyrics
         super.init()
         // Picking another intro animation plays it right away, so the choice is visible.
         introObserver = settings.$stageIntro.dropFirst().removeDuplicates().sink { [weak self] _ in
@@ -164,7 +167,7 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
         w.isReleasedWhenClosed = false
         let actions = StageActions(openPrivacySettings: openPrivacySettings,
                                    toggleFullScreen: { [weak w] in w?.toggleFullScreen(nil) },
-                                   earlier: earlier, later: later)
+                                   earlier: earlier, later: later, useLyrics: useLyrics)
         let host = NSHostingView(rootView: LyricsStageView(model: model, settings: settings, actions: actions))
         host.sizingOptions = []                      // the window decides its size, not the SwiftUI content
         w.contentView = host
@@ -239,6 +242,7 @@ struct LyricsStageView: View {
     @State private var controlsVisible = true
     @State private var hideControls: DispatchWorkItem?
     @State private var showAppearance = false
+    @State private var showVersions = false
 
     private var np: NowPlaying { model.sample ?? model.state }
     private var size: CGFloat { CGFloat(settings.stageFontSize) }
@@ -409,6 +413,14 @@ struct LyricsStageView: View {
                         .help("Lyrics timing for this song")
                 }
                 controlButton("plus", "Lyrics earlier (+0.25 s)", actions.earlier)
+                controlButton("music.note.list", "Find another version of the lyrics") { showVersions.toggle() }
+                    .popover(isPresented: $showVersions, arrowEdge: .bottom) {
+                        if let track = np.track {
+                            LyricsVersionsView(track: track, current: np.lyrics?.source, use: actions.useLyrics,
+                                               done: { showVersions = false })
+                                .frame(width: 560, height: 520)
+                        }
+                    }
                     .padding(.trailing, 6)
             }
             controlButton("textformat.size", "Appearance") { showAppearance.toggle() }
@@ -422,7 +434,7 @@ struct LyricsStageView: View {
         .padding(.trailing, 20)
         .padding(.top, model.isFullScreen ? 20 : 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-        .opacity(controlsVisible || showAppearance ? 1 : 0)
+        .opacity(controlsVisible || showAppearance || showVersions ? 1 : 0)
         .animation(.easeOut(duration: 0.3), value: controlsVisible)
     }
 
@@ -443,7 +455,7 @@ struct LyricsStageView: View {
         if !controlsVisible { controlsVisible = true }
         hideControls?.cancel()
         let work = DispatchWorkItem { [model] in
-            guard !showAppearance else { return }
+            guard !showAppearance, !showVersions else { return }
             controlsVisible = false
             if model.isFullScreen { NSCursor.setHiddenUntilMouseMoves(true) }
         }

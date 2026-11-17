@@ -11,6 +11,7 @@ struct PanelActions {
     var openPrivacySettings: () -> Void
     var openSettings: () -> Void = {}
     var openLyricsWindow: () -> Void = {}
+    var findVersions: () -> Void = {}
 }
 
 final class PanelModel: ObservableObject {
@@ -496,6 +497,7 @@ struct PanelControlsView: View {
             button("minus", "Lyrics later (−0.25 s)", actions.later)
             button("plus", "Lyrics earlier (+0.25 s)", actions.earlier)
             button("text.alignleft", "Show all lyrics", actions.openLyricsWindow)
+            button("music.note.list", "Find another version of the lyrics", actions.findVersions)
             button("gearshape", "Panel appearance…", actions.openSettings)
             button("xmark", "Hide panel", actions.hide)
         }

@@ -95,10 +95,9 @@ struct LyricsWindowView: View {
         .frame(minWidth: 420, minHeight: 420)
         .sheet(isPresented: $choosing) {
             if let track = np.track {
-                ChooseLyricsView(track: track, current: np.lyrics?.source) { lyrics in
-                    actions.useLyrics(lyrics)
-                    choosing = false
-                } cancel: { choosing = false }
+                LyricsVersionsView(track: track, current: np.lyrics?.source, use: actions.useLyrics,
+                                   done: { choosing = false })
+                    .frame(width: 600, height: 560)
             }
         }
     }
@@ -149,7 +148,7 @@ struct LyricsWindowView: View {
                 Toggle("Instrumental", isOn: Binding(get: { np.isInstrumental }, set: { actions.setInstrumental($0) }))
                     .toggleStyle(.checkbox)
                 Button("Reload") { actions.reload() }
-                Button("Choose Other Lyrics…") { choosing = true }
+                Button("Find Another Version…") { choosing = true }
             }
             Text("Tip: click the line that's being sung right now to sync the lyrics to it.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -195,7 +194,7 @@ struct LyricsWindowView: View {
         } else if let plain = np.lyrics?.plain, !plain.isEmpty {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Label("These lyrics aren't synced. Try “Choose Other Lyrics…”.", systemImage: "info.circle")
+                    Label("These lyrics aren't synced. Try “Find Another Version…”.", systemImage: "info.circle")
                         .font(.callout).foregroundStyle(.secondary)
                     Text(plain).textSelection(.enabled)
                 }
@@ -203,7 +202,7 @@ struct LyricsWindowView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
-            placeholder("No lyrics found", "Try “Choose Other Lyrics…” to search LRCLIB, or add your own .lrc file.")
+            placeholder("No lyrics found", "Try “Find Another Version…” to search LRCLIB, or add your own .lrc file.")
         }
     }
 
@@ -241,99 +240,5 @@ struct LyricsWindowView: View {
         }
         .padding(30)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-// MARK: - Choose other lyrics
-
-struct ChooseLyricsView: View {
-    let track: RecognizedTrack
-    let current: String?
-    let use: (Lyrics) -> Void
-    let cancel: () -> Void
-
-    @State private var query = ""
-    @State private var results: [LRCLIBProvider.Entry] = []
-    @State private var loading = false
-    @State private var error: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Choose lyrics for “\(track.title)”").font(.headline)
-            HStack {
-                TextField("Title and artist", text: $query)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { search() }
-                Button("Search") { search() }.keyboardShortcut(.defaultAction)
-            }
-            if loading {
-                ProgressView().frame(maxWidth: .infinity, minHeight: 200)
-            } else if let error {
-                Text(error).foregroundStyle(.red).frame(maxWidth: .infinity, minHeight: 200)
-            } else if results.isEmpty {
-                Text("No results. Try a shorter title, or the title in its original language.")
-                    .foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 200)
-            } else {
-                List(results, id: \.id) { e in candidate(e) }
-                    .listStyle(.inset)
-                    .frame(minHeight: 320)
-            }
-            HStack {
-                Spacer()
-                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-            }
-        }
-        .padding(18)
-        .frame(width: 560, height: 520)
-        .onAppear {
-            query = "\(LRCLIBProvider.cleanTitle(track.title)) \(LRCLIBProvider.primaryArtist(track.artist))"
-            search(useTrack: true)
-        }
-    }
-
-    private func candidate(_ e: LRCLIBProvider.Entry) -> some View {
-        let synced = e.syncedLyrics?.isEmpty == false
-        let isCurrent = current?.hasPrefix("LRCLIB #\(e.id) ") == true
-        let firstLines = (synced ? LRCParser.parse(e.syncedLyrics!).map(\.text) : (e.plainLyrics ?? "").components(separatedBy: "\n"))
-            .filter { !$0.isEmpty }.prefix(2).joined(separator: " / ")
-        return HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(e.trackName ?? "?").bold()
-                    badge(e.instrumental == true ? "Instrumental" : synced ? "Synced" : "Plain",
-                          e.instrumental == true ? .gray : synced ? .green : .orange)
-                    if isCurrent { badge("Current", .blue) }
-                }
-                Text([e.artistName, e.albumName, e.duration.map { LyricsTiming.clock($0) }].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.secondary)
-                if !firstLines.isEmpty {
-                    Text(firstLines).font(.caption).foregroundStyle(.tertiary).lineLimit(1)
-                }
-            }
-            Spacer()
-            Button("Use") { use(LRCLIBProvider.lyrics(from: e)) }.disabled(isCurrent)
-        }
-        .padding(.vertical, 4)
-    }
-
-    private func badge(_ text: String, _ color: Color) -> some View {
-        Text(text).font(.caption2.bold())
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(Capsule().fill(color.opacity(0.2)))
-            .foregroundStyle(color)
-    }
-
-    private func search(useTrack: Bool = false) {
-        loading = true
-        error = nil
-        let q = useTrack ? nil : query
-        Task {
-            do {
-                let r = try await LRCLIBProvider().candidates(for: track, query: q)
-                await MainActor.run { results = r; loading = false }
-            } catch {
-                await MainActor.run { self.error = error.localizedDescription; loading = false }
-            }
-        }
     }
 }

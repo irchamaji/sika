@@ -228,9 +228,10 @@ public final class NowPlayingEngine: @unchecked Sendable {
 
     /// Shift lyrics for the current song (saved per song). Positive = lyrics earlier.
     public func adjustOffset(by delta: Double) {
-        guard let id = current.track?.id else { return }
+        guard let track = current.track else { return }
+        let id = track.id
         var newValue = 0.0
-        prefs?.update(id) { $0.lyricsOffset = (($0.lyricsOffset + delta) * 100).rounded() / 100; newValue = $0.lyricsOffset }
+        prefs?.update(track) { $0.lyricsOffset = (($0.lyricsOffset + delta) * 100).rounded() / 100; newValue = $0.lyricsOffset }
         if prefs == nil { newValue = current.lyricsOffset + delta }
         update { $0.lyricsOffset = newValue }
         Log.info(String(format: "engine: lyrics offset %+.2fs for %@", newValue, id))
@@ -240,9 +241,10 @@ public final class NowPlayingEngine: @unchecked Sendable {
 
     /// Set the current song's lyrics offset to an exact value (saved per song).
     public func setOffset(_ seconds: Double) {
-        guard let id = current.track?.id else { return }
+        guard let track = current.track else { return }
+        let id = track.id
         let value = LyricsTiming.rounded(seconds)
-        prefs?.update(id) { $0.lyricsOffset = value }
+        prefs?.update(track) { $0.lyricsOffset = value }
         update { $0.lyricsOffset = value }
         Log.info(String(format: "engine: lyrics offset set to %+.2fs for %@", value, id))
     }
@@ -255,27 +257,30 @@ public final class NowPlayingEngine: @unchecked Sendable {
     }
 
     /// Use these lyrics for the current song from now on (e.g. picked from LRCLIB candidates).
-    /// Saved in the lyrics cache, so they're used again next time the song plays.
+    /// Saved as the song's choice, so they're used again whenever the song plays (under any id).
     public func useLyrics(_ lyrics: Lyrics) {
-        guard let id = current.track?.id else { return }
+        guard let track = current.track else { return }
+        let id = track.id
         lyricsCache?.put(id, lyrics)
+        lyricsCache?.putChoice(lyrics, for: track)
         let withPron = lyrics.withPronunciation()
-        let userInstrumental = prefs?[id].instrumental ?? false
+        let userInstrumental = prefs?.prefs(for: track).instrumental ?? false
         update { $0.lyrics = withPron; $0.lineIndex = nil; $0.isInstrumental = userInstrumental || lyrics.instrumental }
         Log.info("engine: using lyrics \(lyrics.source) for \(id)")
     }
 
     /// Mark/unmark the current song as instrumental (saved per song).
     public func setInstrumental(_ on: Bool) {
-        guard let id = current.track?.id else { return }
-        prefs?.update(id) { $0.instrumental = on }
+        guard let track = current.track else { return }
+        prefs?.update(track) { $0.instrumental = on }
         update { $0.isInstrumental = on || ($0.lyrics?.instrumental ?? false) }
     }
 
-    /// Forget cached lyrics for the current song and fetch again.
+    /// Forget cached lyrics (and the lyrics the user picked) for the current song and fetch again.
     public func reloadLyrics() {
-        guard let id = current.track?.id else { return }
-        lyricsCache?.remove(id)
+        guard let track = current.track else { return }
+        lyricsCache?.remove(track.id)
+        lyricsCache?.removeChoice(for: track)
         lock.withLock { lyricsReloadRequested = true }
     }
 
@@ -448,7 +453,7 @@ public final class NowPlayingEngine: @unchecked Sendable {
                 trackSince = Date()
                 resumedAt = nil                              // the fresh window is used up
                 resyncCandidate = nil
-                let p = prefs?[t.id] ?? TrackPrefs()
+                let p = prefs?.prefs(for: t) ?? TrackPrefs()
                 update {
                     $0.track = t; $0.lyrics = nil; $0.lineIndex = nil; $0.status = .tracking
                     $0.lyricsOffset = p.lyricsOffset; $0.isInstrumental = p.instrumental
@@ -510,7 +515,7 @@ public final class NowPlayingEngine: @unchecked Sendable {
             resyncCandidate = nil
             userReidentifyPending = false
             let t = song.track
-            let prefs = prefs?[t.id] ?? TrackPrefs()
+            let prefs = prefs?.prefs(for: t) ?? TrackPrefs()
             update {
                 $0.track = t; $0.lyrics = nil; $0.lineIndex = nil; $0.followingPlayer = true
                 $0.lyricsOffset = prefs.lyricsOffset; $0.isInstrumental = prefs.instrumental
@@ -560,7 +565,7 @@ public final class NowPlayingEngine: @unchecked Sendable {
             // Pronunciation for Japanese/Chinese/Korean/etc. lines (on-device, a few ms).
             let lyrics = try await lyricsProvider.lyrics(for: track)?.withPronunciation()
             guard current.track?.id == track.id else { return }        // song changed meanwhile
-            let userInstrumental = prefs?[track.id].instrumental ?? false
+            let userInstrumental = prefs?.prefs(for: track).instrumental ?? false
             update { $0.lyrics = lyrics; $0.lineIndex = nil; $0.isInstrumental = userInstrumental || (lyrics?.instrumental ?? false) }
             if let lyrics {
                 Log.info("engine: lyrics from \(lyrics.source): " +

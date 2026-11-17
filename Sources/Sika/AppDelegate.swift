@@ -12,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var settingsWindow: SettingsWindowController!
     private var lyricsWindow: LyricsWindowController!
     private var stage: LyricsStageController!
+    private var versionsWindow: LyricsVersionsWindowController!
+    private var versionsItem: NSMenuItem!
     private var settingsObserver: AnyCancellable?
 
     // Menu items that change
@@ -61,7 +63,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             hide: { [weak self] in self?.settings.panelVisible = false },
             openPrivacySettings: { [weak self] in self?.openPrivacy() },
             openSettings: { [weak self] in self?.settingsWindow.show(.panel) },
-            openLyricsWindow: { [weak self] in self?.lyricsWindow.show() }))
+            openLyricsWindow: { [weak self] in self?.lyricsWindow.show() },
+            findVersions: { [weak self] in self?.versionsWindow.show() }))
         settingsWindow = SettingsWindowController(settings: settings, paths: paths)
         settingsWindow.diagnostics = { [weak self] in self?.diagnosticsText() ?? "" }
         lyricsWindow = LyricsWindowController(actions: LyricsWindowActions(
@@ -73,9 +76,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             reidentify: { [weak self] in self?.engine?.reidentifyNow() }),
             settings: settings,
             position: { [weak self] in self?.engine?.snapshot.position ?? 0 })
+        versionsWindow = LyricsVersionsWindowController(use: { [weak self] in self?.engine?.useLyrics($0) })
         stage = LyricsStageController(settings: settings, openPrivacySettings: { [weak self] in self?.openPrivacy() },
                                       earlier: { [weak self] in self?.lyricsEarlier() },
-                                      later: { [weak self] in self?.lyricsLater() })
+                                      later: { [weak self] in self?.lyricsLater() },
+                                      useLyrics: { [weak self] in self?.engine?.useLyrics($0) })
         settingsWindow.replayStageIntro = { [weak self] in self?.stage.replayIntro() }
 
         buildMenu()
@@ -124,6 +129,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // This song
         menu.addItem(item("Show All Lyrics…", #selector(showLyricsWindow), "l", mods: [.command, .shift]))
+        versionsItem = item("Find Another Version…", #selector(findVersions))
+        versionsItem.toolTip = "Wrong lyrics or timing? Pick another version from LRCLIB"
+        menu.addItem(versionsItem)
         reidentifyItem = item("Re-identify Song", #selector(reidentify), "r")
         menu.addItem(reidentifyItem)
         earlierItem = item("Lyrics Earlier (+0.25 s)", #selector(lyricsEarlier), "]")
@@ -349,7 +357,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             : String(format: "Adjust Lyrics (%+.2f s)", np.lyricsOffset)
         adjustItem.isEnabled = hasTrack
         sourceItem.title = np.lyrics.map { "Source: \($0.source)" } ?? "No lyrics source"
-        [earlierItem, laterItem, resetOffsetItem, instrumentalItem, reloadItem].forEach { $0?.isEnabled = hasTrack }
+        [earlierItem, laterItem, resetOffsetItem, instrumentalItem, reloadItem, versionsItem].forEach { $0?.isEnabled = hasTrack }
         resetOffsetItem.isEnabled = hasTrack && np.lyricsOffset != 0
         instrumentalItem.state = np.isInstrumental ? .on : .off
 
@@ -368,6 +376,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshMenuBar()
         refreshPanel()
         lyricsWindow.update(np)
+        versionsWindow.update(np)
         setAnimating(np.isIdentifying)
     }
 
@@ -473,6 +482,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openPrivacy() { PrivacySettings.open(lastState.input) }
     @objc private func openSettings() { settingsWindow.show() }
     @objc private func showLyricsWindow() { lyricsWindow.show() }
+    @objc private func findVersions() { versionsWindow.show() }
     @objc private func copyDiagnostics() {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(diagnosticsText(), forType: .string)

@@ -138,6 +138,40 @@ func tempPaths() -> AppPaths {
         #expect(!json.contains("k1"))
     }
 
+    @Test func trackPrefsCarryOverToTheSameSongUnderAnotherID() {
+        let paths = tempPaths()
+        func song(_ id: String, _ title: String, _ artist: String) -> RecognizedTrack {
+            RecognizedTrack(id: id, title: title, artist: artist, album: nil, isrc: nil, artworkURL: nil, offset: 0)
+        }
+        let video = song("yt:abc", "Viva La Vida", "Coldplay")
+        let a = TrackPrefsStore(paths: paths)
+        a.update(video) { $0.lyricsOffset = -1.5 }
+        // Another video, or a Shazam match, of the same song: same offset, saved forever.
+        let b = TrackPrefsStore(paths: paths)
+        #expect(b.prefs(for: song("12345", "Viva la Vida (Remastered)", "Coldplay")).lyricsOffset == -1.5)
+        #expect(b.prefs(for: song("yt:xyz", "Viva La Vida", "Coldplay feat. Someone")).lyricsOffset == -1.5)
+        #expect(b.prefs(for: song("9", "Yellow", "Coldplay")) == TrackPrefs())
+        // A song tuned under its own id keeps its own value; adjusting starts from what is shown.
+        let shazam = song("777", "Viva La Vida", "Coldplay")
+        b.update(shazam) { $0.lyricsOffset += 0.25 }
+        #expect(b.prefs(for: shazam).lyricsOffset == -1.25)
+        #expect(b.prefs(for: video).lyricsOffset == -1.5)
+    }
+
+    @Test func chosenLyricsWinUnderAnyIDUntilReload() async throws {
+        let cache = LyricsCache(paths: tempPaths())
+        let upstream = CountingProvider(Lyrics(source: "auto", lines: [LyricLine(time: 1, text: "a")], plain: nil))
+        let p = CachedLyricsProvider(upstream, cache: cache)
+        let one = RecognizedTrack(id: "yt:1", title: "Song", artist: "Band", album: nil, isrc: nil, artworkURL: nil, offset: 0)
+        let two = RecognizedTrack(id: "555", title: "Song", artist: "Band", album: nil, isrc: nil, artworkURL: nil, offset: 0)
+        #expect(try await p.lyrics(for: one)?.source == "auto")
+        cache.putChoice(Lyrics(source: "LRCLIB #9 picked", lines: [LyricLine(time: 2, text: "b")], plain: nil), for: one)
+        #expect(try await p.lyrics(for: one)?.source == "LRCLIB #9 picked")
+        #expect(try await p.lyrics(for: two)?.source == "LRCLIB #9 picked")
+        cache.removeChoice(for: two)
+        #expect(try await p.lyrics(for: one)?.source == "auto")
+    }
+
     @Test func historyDedupesCapsAndPersists() {
         let paths = tempPaths()
         let h = HistoryStore(paths: paths)

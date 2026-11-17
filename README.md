@@ -83,12 +83,12 @@ The log is also written to `~/Library/Logs/sika/sika.log` (menu → Open Log).
 | `Sources/SikaCore/Lyrics` | `Lyrics` model, `LRCParser`, `LyricsProvider` protocol, `LRCLIBProvider` |
 | `Sources/SikaCore/Player` | `PlayerLink` (a music app that reports song and position), `PearDesktopLink` (Pear Desktop's API Server: token + WebSocket), `TickLock` (exact position from whole-second ticks) |
 | `Sources/SikaCore/Recognition/Scheduling.swift` | `RecognitionScheduler` (when to match, backoff), `TrackSwitcher` (two-match rule) |
-| `Sources/SikaCore/Store` | JSON stores in `~/Library/Application Support/sika`: per-song prefs (offset, instrumental), history, lyrics cache |
+| `Sources/SikaCore/Store` | JSON stores in `~/Library/Application Support/sika`: per-song prefs (offset, instrumental; by id and by artist + title), history, lyrics cache (and the version the user picked) |
 | `Sources/SikaCore/Lyrics/LyricsChain.swift` | Local `.lrc` folder → cached LRCLIB |
 | `Sources/SikaCore/Playback/PanelContent.swift` | What the floating panel shows (lines with stable ids for the scroll animation) |
-| `Sources/Sika` | The app: menu bar, floating lyrics panel (`LyricsPanel`), full-screen lyrics window (`LyricsStage`), timing editor (`LyricsWindow`), settings window, global hotkeys, `--render-preview` |
+| `Sources/Sika` | The app: menu bar, floating lyrics panel (`LyricsPanel`), full-screen lyrics window (`LyricsStage`), timing editor (`LyricsWindow`), lyrics versions (`LyricsVersions`), settings window, global hotkeys, `--render-preview` |
 | `Sources/sika-cli` | Debug CLI |
-| `Tests/SikaCoreTests` | 119 tests: panel content, romanizer, signature, Shazam parsing, LRC, ranking, clock, ring buffer, scheduler, switching, stores, lyrics chain, Pear Desktop and tick lock, engine behaviour |
+| `Tests/SikaCoreTests` | 123 tests: panel content, romanizer, signature, Shazam parsing, LRC, ranking, clock, ring buffer, scheduler, switching, stores, lyrics chain, Pear Desktop and tick lock, engine behaviour |
 
 ## Research docs
 

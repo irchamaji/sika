@@ -15,6 +15,27 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+## [0.9.0+13] - 2026-11-17
+
+### Added
+- **Find Another Version…** (Mac): when LRCLIB's best match is wrong (other
+  lyrics, other length, bad timing), pick another version from a list:
+  best match first, synced or plain, the first lines, its length and how far
+  that is from the song's (when Pear Desktop says how long the song is). One
+  click uses a version and the list stays open, so the next one is one click
+  away; "Synced only" hides versions without timing, and a search field finds
+  others. In the menu (under Show All Lyrics…), as a button on the floating
+  panel and in the lyrics window, and in Show All Lyrics… (was "Choose Other
+  Lyrics…").
+
+### Changed
+- **Timing and lyrics choice stick to the song** (Mac): the timing you set
+  (− / +, Reset, click-to-sync), Instrumental and the version you picked were
+  kept only for that exact id. They are now also kept per song (artist and
+  title), so the same song played from another YouTube video or recognised by
+  Shazam gets them too. A song's own setting still wins over one made under
+  another id. Reload Lyrics forgets the picked version.
+
 ## [0.8.2+12] - 2026-11-17
 
 ### Added
