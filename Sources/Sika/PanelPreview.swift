@@ -85,6 +85,7 @@ enum PanelPreview {
             ("stage-2-lyrics", np("Viva La Vida", "Coldplay", viva, line: 2), false, .leading),
             ("stage-3-japanese-center", np("夜に駆ける", "YOASOBI", "[00:01]沈むように溶けてゆくように\n[00:06]二人だけの空が広がる夜に\n[00:12]「さよなら」だけだった\n[00:16]その一言で全てが分かった", line: 1), false, .center),
             ("stage-4-identifying", searching, true, .leading),
+            ("stage-5-lead-in", np("Viva La Vida", "Coldplay", "[00:00]\n" + viva, line: 0), false, .leading),
         ]
         StageLyricsView.startRevealed = true
         for (name, state, intro, align) in stageSamples {

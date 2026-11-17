@@ -15,6 +15,17 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+## [0.9.2+15] - 2026-11-17
+
+### Fixed
+- **Lyrics window held the title too long** (Mac): during an instrumental
+  intro the title card stayed until the first line was being sung, so the
+  lines appeared only as they started. The title now gives way 1 s before the
+  first words (`LyricsLeadIn`): the lines come in with the first one readable
+  but not lit, and it lights up when it is sung. A song that starts singing
+  at once shows its lines at once. The floating panel already showed the
+  first line under the title (with "Show the next line" on).
+
 ## [0.9.1+14] - 2026-11-17
 
 ### Changed

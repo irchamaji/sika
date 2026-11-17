@@ -80,7 +80,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         stage = LyricsStageController(settings: settings, openPrivacySettings: { [weak self] in self?.openPrivacy() },
                                       earlier: { [weak self] in self?.lyricsEarlier() },
                                       later: { [weak self] in self?.lyricsLater() },
-                                      useLyrics: { [weak self] in self?.engine?.useLyrics($0) })
+                                      useLyrics: { [weak self] in self?.engine?.useLyrics($0) },
+                                      position: { [weak self] in self?.engine?.snapshot.position ?? 0 })
         settingsWindow.replayStageIntro = { [weak self] in self?.stage.replayIntro() }
 
         buildMenu()

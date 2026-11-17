@@ -102,6 +102,8 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
     private let earlier: () -> Void
     private let later: () -> Void
     private let useLyrics: (Lyrics) -> Void
+    /// Live song position (the snapshot's position is only as fresh as the last change).
+    private let position: () -> Double
     private var window: StageWindow?
     /// Hide was asked while in full screen: leave full screen first, then hide.
     private var hideAfterFullScreen = false
@@ -110,12 +112,14 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
     private var introObserver: AnyCancellable?
 
     init(settings: AppSettings, openPrivacySettings: @escaping () -> Void,
-         earlier: @escaping () -> Void, later: @escaping () -> Void, useLyrics: @escaping (Lyrics) -> Void) {
+         earlier: @escaping () -> Void, later: @escaping () -> Void, useLyrics: @escaping (Lyrics) -> Void,
+         position: @escaping () -> Double) {
         self.settings = settings
         self.openPrivacySettings = openPrivacySettings
         self.earlier = earlier
         self.later = later
         self.useLyrics = useLyrics
+        self.position = position
         super.init()
         // Picking another intro animation plays it right away, so the choice is visible.
         introObserver = settings.$stageIntro.dropFirst().removeDuplicates().sink { [weak self] _ in
@@ -140,10 +144,12 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         loadArtwork(model.state.track?.artworkURL)
+        setLeadInTimer(true)
     }
 
     private func hide() {
         guard let window, window.isVisible else { return }
+        setLeadInTimer(false)
         if window.styleMask.contains(.fullScreen) {
             hideAfterFullScreen = true
             window.toggleFullScreen(nil)
@@ -196,21 +202,30 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
     }
 
     func update(_ np: NowPlaying, songShownAt: Date?, paused: Bool) {
-        let intro = Self.showsIntro(np, songShownAt: songShownAt)
         if model.state != np { model.state = np }
-        if model.showsIntro != intro { model.showsIntro = intro }
+        self.songShownAt = songShownAt
         if model.listeningPaused != paused { model.listeningPaused = paused }
+        refreshIntro()
         if isVisible { loadArtwork(np.track?.artworkURL) }
     }
 
-    /// Same rule as the floating panel: the title card until the first line starts; a song recognised
-    /// during an instrumental break keeps its title card for `MenuBarText.titleSeconds`.
-    static func showsIntro(_ np: NowPlaying, songShownAt: Date?, now: Date = Date()) -> Bool {
-        guard np.track != nil, np.lyrics?.isSynced == true, !np.isInstrumental, let line = np.currentLine else {
-            return true
-        }
-        let inTitleWindow = songShownAt.map { now.timeIntervalSince($0) < MenuBarText.titleSeconds } ?? false
-        return line.text.isEmpty && inTitleWindow
+    private var songShownAt: Date?
+    /// While the window is open: the title gives way to the lines `LyricsLeadIn.leadIn` s before the
+    /// first words, a moment the engine doesn't announce (no line changes then), so check often.
+    private var leadInTimer: Timer?
+
+    private func refreshIntro() {
+        let intro = LyricsLeadIn.showsTitle(model.state, position: position(), songShownAt: songShownAt)
+        if model.showsIntro != intro { model.showsIntro = intro }
+    }
+
+    private func setLeadInTimer(_ on: Bool) {
+        leadInTimer?.invalidate()
+        leadInTimer = nil
+        guard on else { return }
+        let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.refreshIntro() }
+        RunLoop.main.add(t, forMode: .common)
+        leadInTimer = t
     }
 
     /// Cover art for the background and the header, fetched only while the window is open.
@@ -269,8 +284,9 @@ struct LyricsStageView: View {
                 case .status: status.transition(.opacity)
                 case .intro: titleCard(caption: nil).transition(introRemoval)
                 case .lyrics:
-                    if let lyrics = np.lyrics, let index = np.lineIndex {
-                        StageLyricsView(lines: lyrics.lines, current: index, settings: settings)
+                    if let lyrics = np.lyrics, let first = LyricsLeadIn.firstWords(in: lyrics) {
+                        let lit = LyricsLeadIn.litLine(np)
+                        StageLyricsView(lines: lyrics.lines, current: lit, focus: lit ?? first, settings: settings)
                             .id("\(np.track?.id ?? "")|\(lyrics.source)")   // new song → measure and reveal again
                             .transition(.identity)                          // the rows animate themselves
                     }
@@ -509,7 +525,10 @@ struct StageLyricsView: View {
     /// `--render-preview` only: ImageRenderer never runs onAppear, so start with the rows in place.
     static var startRevealed = false
     let lines: [LyricLine]
-    let current: Int
+    /// The line being sung; nil in the lead-in, while the first line is on screen but not sung yet.
+    let current: Int?
+    /// The line held at the current-line height: the current one, else the first line with words.
+    let focus: Int
     @ObservedObject var settings: AppSettings
     @State private var heights: [Int: CGFloat] = [:]
     @State private var revealed = StageLyricsView.startRevealed
@@ -525,7 +544,7 @@ struct StageLyricsView: View {
             let side = max(40, size * 1.4)
             let width = max(100, min(geo.size.width - side * 2, 1600))
             let tops = rowTops()
-            let currentMid = tops[current] + height(current) / 2
+            let currentMid = tops[focus] + height(focus) / 2
             let scroll = geo.size.height * settings.stageLinePosition.fraction - currentMid
             ZStack(alignment: .topLeading) {
                 ForEach(lines.indices, id: \.self) { i in
@@ -533,7 +552,7 @@ struct StageLyricsView: View {
                         .frame(width: width, alignment: Alignment(horizontal: settings.stageAlignment.horizontal, vertical: .top))
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[i] = $0 }
                         .offset(x: (geo.size.width - width) / 2, y: scroll + tops[i])
-                        .animation(.spring(response: 0.62, dampingFraction: 0.86).delay(scrollDelay(i)), value: current)
+                        .animation(.spring(response: 0.62, dampingFraction: 0.86).delay(scrollDelay(i)), value: focus)
                         .modifier(reveal(i))
                         .animation(revealAnimation(i), value: revealed)
                 }
@@ -565,12 +584,13 @@ struct StageLyricsView: View {
     }
 
     /// Lines from the current one down start moving a little later each: a wave, not a block.
-    private func scrollDelay(_ i: Int) -> Double { Double(min(max(i - current + 1, 0), 8)) * 0.035 }
+    private func scrollDelay(_ i: Int) -> Double { Double(min(max(i - focus + 1, 0), 8)) * 0.035 }
 
     @ViewBuilder private func row(_ i: Int) -> some View {
         let line = lines[i]
         let isCurrent = i == current
-        let distance = abs(i - current)
+        let distance = abs(i - focus)
+        let upcoming = current == nil && i == focus             // the first line, about to be sung
         let weight: Font.Weight = settings.stageBold ? .bold : .semibold
         let design = settings.stageFontDesign.design
         VStack(alignment: settings.stageAlignment.horizontal, spacing: size * 0.06) {
@@ -584,15 +604,15 @@ struct StageLyricsView: View {
         .multilineTextAlignment(settings.stageAlignment.text)
         .fixedSize(horizontal: false, vertical: true)
         .scaleEffect(isCurrent ? 1 : 0.96, anchor: anchor)
-        .opacity(isCurrent ? 1 : settings.stageInactiveOpacity * (i < current ? 0.8 : 1))
-        .blur(radius: settings.stageBlurInactive && !isCurrent ? min(CGFloat(distance), 4) * max(0.8, size / 40) : 0)
+        .opacity(isCurrent ? 1 : upcoming ? min(1, settings.stageInactiveOpacity * 1.8) : settings.stageInactiveOpacity * (i < focus ? 0.8 : 1))
+        .blur(radius: settings.stageBlurInactive && !isCurrent && !upcoming ? min(CGFloat(distance), 4) * max(0.8, size / 40) : 0)
         .animation(.easeOut(duration: 0.35), value: isCurrent)
     }
 
     // MARK: Reveal
 
     /// Rows from just above the current line downwards follow one another in.
-    private func revealDelay(_ i: Int) -> Double { Double(min(max(i - current + 1, 0), 10)) * 0.07 }
+    private func revealDelay(_ i: Int) -> Double { Double(min(max(i - focus + 1, 0), 10)) * 0.07 }
 
     private func reveal(_ i: Int) -> RevealModifier {
         if revealed { return RevealModifier(opacity: 1, offset: 0, scale: 1, blur: 0) }

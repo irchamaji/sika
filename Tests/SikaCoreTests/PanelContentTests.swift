@@ -89,3 +89,46 @@ import Testing
         #expect(c.secondary == nil)
     }
 }
+
+// MARK: - Lyrics window lead-in
+
+@Suite struct LyricsLeadInTests {
+    let t0 = Date(timeIntervalSince1970: 70_000)
+
+    /// An empty marker at 0 s, the first words at 20 s (a long instrumental intro).
+    func np(line: Int?, at position: Double, offset: Double = 0, lrc: String = "[00:00]\n[00:20]First words\n[00:25]Second") -> NowPlaying {
+        var s = NowPlaying()
+        s.status = .tracking
+        s.track = track("lead")
+        s.lyrics = Lyrics(source: "t", lines: LRCParser.parse(lrc), plain: nil)
+        s.lineIndex = line
+        s.position = position
+        s.lyricsOffset = offset
+        return s
+    }
+
+    @Test func titleUntilOneSecondBeforeTheFirstWords() {
+        let shown = t0.addingTimeInterval(-60)                       // the song has been on screen a while
+        #expect(LyricsLeadIn.showsTitle(np(line: 0, at: 5), songShownAt: shown, now: t0))
+        #expect(LyricsLeadIn.showsTitle(np(line: 0, at: 18.9), songShownAt: shown, now: t0))
+        #expect(!LyricsLeadIn.showsTitle(np(line: 0, at: 19.1), songShownAt: shown, now: t0))
+        #expect(LyricsLeadIn.litLine(np(line: 0, at: 19.5)) == nil)  // first line on screen, not lit yet
+        #expect(LyricsLeadIn.litLine(np(line: 1, at: 20.1)) == 1)
+        // The live position wins over the snapshot's; the offset moves the moment too.
+        #expect(!LyricsLeadIn.showsTitle(np(line: 0, at: 5), position: 19.5, songShownAt: shown, now: t0))
+        #expect(!LyricsLeadIn.showsTitle(np(line: 0, at: 17.5, offset: 2), songShownAt: shown, now: t0))
+    }
+
+    @Test func songThatSingsAtOnceShowsItsLinesAtOnce() {
+        let s = np(line: nil, at: 0.2, lrc: "[00:00.50]Straight in\n[00:03]Next")
+        #expect(!LyricsLeadIn.showsTitle(s, songShownAt: t0, now: t0))
+        #expect(LyricsLeadIn.litLine(s) == nil)
+    }
+
+    @Test func recognisedInABreakKeepsTheTitleBriefly() {
+        let lrc = "[00:10]One\n[00:40]\n[01:00]Two"
+        #expect(LyricsLeadIn.showsTitle(np(line: 1, at: 45, lrc: lrc), songShownAt: t0, now: t0.addingTimeInterval(2)))
+        #expect(!LyricsLeadIn.showsTitle(np(line: 1, at: 50, lrc: lrc), songShownAt: t0, now: t0.addingTimeInterval(9)))
+        #expect(!LyricsLeadIn.showsTitle(np(line: 0, at: 12, lrc: lrc), songShownAt: t0, now: t0))   // mid-line: lines at once
+    }
+}
