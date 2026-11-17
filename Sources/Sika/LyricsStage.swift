@@ -14,6 +14,7 @@ struct StageActions {
     var earlier: () -> Void = {}
     var later: () -> Void = {}
     var useLyrics: (Lyrics) -> Void = { _ in }
+    var close: () -> Void = {}
 }
 
 final class StageModel: ObservableObject {
@@ -74,12 +75,61 @@ final class StageModel: ObservableObject {
 }
 
 /// Keys: F or ⌃⌘F toggles full screen, Esc leaves it, ⌘W closes (the app has no main menu for these).
+///
+/// Full screen is Sika's own, not macOS's: the window drops its frame, covers its screen and hides the
+/// Dock and the menu bar, so no title bar with window buttons slides down at the top. The window
+/// buttons are hidden in a window too; the bar at the bottom has close and full screen.
 final class StageWindow: NSWindow {
     var onClose: () -> Void = {}
+    var onFullScreenChange: (Bool) -> Void = { _ in }
+    private(set) var isStageFullScreen = false
+    private var windowedFrame = NSRect.zero
+    static let windowedStyle: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+
+    // Borderless in full screen: still takes the keyboard (Esc, F).
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+
+    func hideWindowButtons() {
+        for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { standardWindowButton(b)?.isHidden = true }
+    }
+
+    override func toggleFullScreen(_ sender: Any?) { setStageFullScreen(!isStageFullScreen) }
+
+    func setStageFullScreen(_ on: Bool, animated: Bool = true) {
+        guard on != isStageFullScreen else { return }
+        let apply = { [self] in
+            if on {
+                guard let screen = screen ?? NSScreen.main else { return }
+                windowedFrame = frame
+                setFrameAutosaveName("")                         // don't remember the full-screen size
+                styleMask = [.borderless]
+                setFrame(screen.frame, display: true)
+                NSApp.presentationOptions = [.hideDock, .hideMenuBar]   // only while Sika is the active app
+            } else {
+                NSApp.presentationOptions = []
+                styleMask = Self.windowedStyle
+                titleVisibility = .hidden
+                titlebarAppearsTransparent = true
+                hideWindowButtons()
+                setFrame(windowedFrame, display: true)
+                setFrameAutosaveName("sikaLyricsStage")
+            }
+            isMovable = !on                                      // dragging the background moves a window only
+            isStageFullScreen = on
+            onFullScreenChange(on)
+            makeKeyAndOrderFront(nil)
+        }
+        guard animated, isVisible else { apply(); return }
+        NSAnimationContext.runAnimationGroup({ $0.duration = 0.15; animator().alphaValue = 0 }) {
+            apply()
+            NSAnimationContext.runAnimationGroup { $0.duration = 0.25; self.animator().alphaValue = 1 }
+        }
+    }
 
     override func keyDown(with event: NSEvent) {
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if event.keyCode == 53, styleMask.contains(.fullScreen) { toggleFullScreen(nil); return }    // Esc
+        if event.keyCode == 53, isStageFullScreen { toggleFullScreen(nil); return }    // Esc
         if mods.isEmpty, event.charactersIgnoringModifiers?.lowercased() == "f" { toggleFullScreen(nil); return }
         super.keyDown(with: event)
     }
@@ -106,7 +156,6 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
     private let position: () -> Double
     private var window: StageWindow?
     /// Hide was asked while in full screen: leave full screen first, then hide.
-    private var hideAfterFullScreen = false
     private var artworkURL: URL?
     private var artworkTask: URLSessionDataTask?
     private var introObserver: AnyCancellable?
@@ -138,7 +187,6 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
     func setVisible(_ on: Bool) { on ? show() : hide() }
 
     private func show() {
-        hideAfterFullScreen = false
         if window == nil { window = makeWindow() }
         guard let window, !window.isVisible else { return }
         NSApp.activate(ignoringOtherApps: true)
@@ -150,12 +198,8 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
     private func hide() {
         guard let window, window.isVisible else { return }
         setLeadInTimer(false)
-        if window.styleMask.contains(.fullScreen) {
-            hideAfterFullScreen = true
-            window.toggleFullScreen(nil)
-        } else {
-            window.orderOut(nil)
-        }
+        window.setStageFullScreen(false, animated: false)   // hidden in a window, so it opens in one next time
+        window.orderOut(nil)
     }
 
     private func makeWindow() -> StageWindow {
@@ -166,14 +210,16 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
         w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true
         w.isMovableByWindowBackground = true
-        w.collectionBehavior = [.fullScreenPrimary, .managed]
+        w.collectionBehavior = [.fullScreenNone, .managed]      // Sika's own full screen, see StageWindow
+        w.hideWindowButtons()
         w.backgroundColor = .black
         w.appearance = NSAppearance(named: .darkAqua)
         w.minSize = NSSize(width: 480, height: 360)
         w.isReleasedWhenClosed = false
         let actions = StageActions(openPrivacySettings: openPrivacySettings,
                                    toggleFullScreen: { [weak w] in w?.toggleFullScreen(nil) },
-                                   earlier: earlier, later: later, useLyrics: useLyrics)
+                                   earlier: earlier, later: later, useLyrics: useLyrics,
+                                   close: { [weak self] in self?.settings.stageVisible = false })
         let host = NSHostingView(rootView: LyricsStageView(model: model, settings: settings, actions: actions))
         host.sizingOptions = []                      // the window decides its size, not the SwiftUI content
         w.contentView = host
@@ -181,6 +227,7 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
         w.setFrameAutosaveName("sikaLyricsStage")
         w.delegate = self
         w.onClose = { [weak self] in self?.settings.stageVisible = false }
+        w.onFullScreenChange = { [weak self] in self?.model.isFullScreen = $0 }
         return w
     }
 
@@ -191,15 +238,6 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
         return false
     }
 
-    func windowDidEnterFullScreen(_ notification: Notification) { model.isFullScreen = true }
-
-    func windowDidExitFullScreen(_ notification: Notification) {
-        model.isFullScreen = false
-        if hideAfterFullScreen {
-            hideAfterFullScreen = false
-            window?.orderOut(nil)
-        }
-    }
 
     func update(_ np: NowPlaying, songShownAt: Date?, paused: Bool) {
         if model.state != np { model.state = np }
@@ -406,7 +444,7 @@ struct LyricsStageView: View {
                 }
             }
             .padding(.leading, 28)
-            .padding(.top, model.isFullScreen ? 26 : 44)              // below the traffic lights
+            .padding(.top, 26)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .opacity(np.status == .tracking ? 1 : 0.55)
             .transition(.opacity)
@@ -444,6 +482,7 @@ struct LyricsStageView: View {
                 }
             controlButton(model.isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                           model.isFullScreen ? "Exit Full Screen (Esc)" : "Full Screen (F)", actions.toggleFullScreen)
+            controlButton("xmark", "Close the lyrics window (⌘W)", actions.close)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)

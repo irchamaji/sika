@@ -15,6 +15,18 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+## [0.9.3+16] - 2026-11-17
+
+### Changed
+- **Lyrics window: no title bar** (Mac): full screen is now Sika's own
+  instead of macOS's, so the menu bar and a title bar with the window buttons
+  no longer slide down when the pointer reaches the top. The window covers its
+  screen and hides the Dock and the menu bar while Sika is the active app
+  (F, ⌃⌘F, double-click or the bar button; Esc leaves). In a window the
+  close / minimise / zoom buttons are hidden too: the bottom bar has a close
+  button (✕), and ⌘W and the menu toggle still close it. The window opens in
+  a window again after it was closed in full screen.
+
 ## [0.9.2+15] - 2026-11-17
 
 ### Fixed
