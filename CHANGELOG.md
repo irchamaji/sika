@@ -15,6 +15,14 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+## [0.8.2+12] - 2026-11-17
+
+### Added
+- **Lyrics window → timing buttons** (Mac): − and + next to the Aa and full
+  screen buttons move the lyrics 0.25 s later or earlier for this song, as in
+  the menu and the floating panel. While the timing isn't zero, the offset
+  (e.g. `+0.50 s`) shows between them.
+
 ## [0.8.1+11] - 2026-11-17
 
 ### Fixed

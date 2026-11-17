@@ -10,6 +10,9 @@ import SwiftUI
 struct StageActions {
     var openPrivacySettings: () -> Void
     var toggleFullScreen: () -> Void
+    /// Lyrics earlier / later by 0.25 s (the same as the menu and the panel buttons).
+    var earlier: () -> Void = {}
+    var later: () -> Void = {}
 }
 
 final class StageModel: ObservableObject {
@@ -95,6 +98,8 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
     let model = StageModel()
     private let settings: AppSettings
     private let openPrivacySettings: () -> Void
+    private let earlier: () -> Void
+    private let later: () -> Void
     private var window: StageWindow?
     /// Hide was asked while in full screen: leave full screen first, then hide.
     private var hideAfterFullScreen = false
@@ -102,9 +107,12 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
     private var artworkTask: URLSessionDataTask?
     private var introObserver: AnyCancellable?
 
-    init(settings: AppSettings, openPrivacySettings: @escaping () -> Void) {
+    init(settings: AppSettings, openPrivacySettings: @escaping () -> Void,
+         earlier: @escaping () -> Void, later: @escaping () -> Void) {
         self.settings = settings
         self.openPrivacySettings = openPrivacySettings
+        self.earlier = earlier
+        self.later = later
         super.init()
         // Picking another intro animation plays it right away, so the choice is visible.
         introObserver = settings.$stageIntro.dropFirst().removeDuplicates().sink { [weak self] _ in
@@ -155,7 +163,8 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
         w.minSize = NSSize(width: 480, height: 360)
         w.isReleasedWhenClosed = false
         let actions = StageActions(openPrivacySettings: openPrivacySettings,
-                                   toggleFullScreen: { [weak w] in w?.toggleFullScreen(nil) })
+                                   toggleFullScreen: { [weak w] in w?.toggleFullScreen(nil) },
+                                   earlier: earlier, later: later)
         let host = NSHostingView(rootView: LyricsStageView(model: model, settings: settings, actions: actions))
         host.sizingOptions = []                      // the window decides its size, not the SwiftUI content
         w.contentView = host
@@ -388,6 +397,20 @@ struct LyricsStageView: View {
     /// Appearance and full screen, top-right; fade out (with the pointer, in full screen) when idle.
     private var controls: some View {
         HStack(spacing: 8) {
+            if model.sample == nil, np.track != nil {
+                controlButton("minus", "Lyrics later (−0.25 s)", actions.later)
+                if np.lyricsOffset != 0 {
+                    Text(String(format: "%+.2f s", np.lyricsOffset))
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 9)
+                        .frame(height: 30)
+                        .background(Capsule().fill(.white.opacity(0.14)))
+                        .help("Lyrics timing for this song")
+                }
+                controlButton("plus", "Lyrics earlier (+0.25 s)", actions.earlier)
+                    .padding(.trailing, 6)
+            }
             controlButton("textformat.size", "Appearance") { showAppearance.toggle() }
                 .popover(isPresented: $showAppearance, arrowEdge: .bottom) {
                     StageAppearanceForm(settings: settings, replayIntro: model.replayIntro)
