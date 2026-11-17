@@ -399,43 +399,49 @@ struct LyricsStageView: View {
     }
 
     /// Appearance and full screen, top-right; fade out (with the pointer, in full screen) when idle.
+    /// Timing, versions, appearance and full screen in a bar at the bottom centre; it fades out
+    /// (with the pointer, in full screen) when the mouse is still.
     private var controls: some View {
         HStack(spacing: 8) {
             if model.sample == nil, np.track != nil {
                 controlButton("minus", "Lyrics later (−0.25 s)", actions.later)
-                if np.lyricsOffset != 0 {
-                    Text(String(format: "%+.2f s", np.lyricsOffset))
-                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 9)
-                        .frame(height: 30)
-                        .background(Capsule().fill(.white.opacity(0.14)))
-                        .help("Lyrics timing for this song")
-                }
+                Text(String(format: "%+.2f s", np.lyricsOffset))
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.white.opacity(np.lyricsOffset == 0 ? 0.5 : 1))
+                    .frame(minWidth: 52)
+                    .help("Lyrics timing for this song")
                 controlButton("plus", "Lyrics earlier (+0.25 s)", actions.earlier)
+                divider
                 controlButton("music.note.list", "Find another version of the lyrics") { showVersions.toggle() }
-                    .popover(isPresented: $showVersions, arrowEdge: .bottom) {
+                    .popover(isPresented: $showVersions, arrowEdge: .top) {
                         if let track = np.track {
                             LyricsVersionsView(track: track, current: np.lyrics?.source, use: actions.useLyrics,
                                                done: { showVersions = false })
                                 .frame(width: 560, height: 520)
                         }
                     }
-                    .padding(.trailing, 6)
             }
             controlButton("textformat.size", "Appearance") { showAppearance.toggle() }
-                .popover(isPresented: $showAppearance, arrowEdge: .bottom) {
+                .popover(isPresented: $showAppearance, arrowEdge: .top) {
                     StageAppearanceForm(settings: settings, replayIntro: model.replayIntro)
                         .frame(width: 380, height: 560)
                 }
             controlButton(model.isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                           model.isFullScreen ? "Exit Full Screen (Esc)" : "Full Screen (F)", actions.toggleFullScreen)
         }
-        .padding(.trailing, 20)
-        .padding(.top, model.isFullScreen ? 20 : 14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Capsule().fill(.black.opacity(0.35)))
+        .background(Capsule().fill(.ultraThinMaterial))
+        .overlay(Capsule().strokeBorder(.white.opacity(0.1)))
+        .padding(.bottom, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .opacity(controlsVisible || showAppearance || showVersions ? 1 : 0)
         .animation(.easeOut(duration: 0.3), value: controlsVisible)
+    }
+
+    private var divider: some View {
+        Rectangle().fill(.white.opacity(0.2)).frame(width: 1, height: 18).padding(.horizontal, 4)
     }
 
     private func controlButton(_ symbol: String, _ help: String, _ action: @escaping () -> Void) -> some View {

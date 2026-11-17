@@ -15,6 +15,14 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+## [0.9.1+14] - 2026-11-17
+
+### Changed
+- **Lyrics window buttons** (Mac): timing (− / offset / +), Find Another
+  Version, Appearance and Full Screen moved from the top-right corner to a bar
+  at the bottom centre. The offset now always shows (+0.00 s dimmed). The bar
+  still fades out when the mouse is still.
+
 ## [0.9.0+13] - 2026-11-17
 
 ### Added
