@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SikaCore
 import SwiftUI
 
@@ -21,10 +22,51 @@ final class StageModel: ObservableObject {
     @Published var listeningPaused = false
     @Published var isFullScreen = false
 
+    /// Sample lyrics shown while replaying the intro when no song with synced lyrics is on screen.
+    @Published var sample: NowPlaying?
+    private var replayGeneration = 0
+
+    /// Artwork of the song on screen (none for the sample).
+    var shownArtwork: NSImage? { sample == nil ? artwork : nil }
+
+    /// Plays the intro again: the title card for a moment, then the lines come in with the chosen
+    /// animation. With no song's lyrics on screen, sample lyrics play it and leave after a few seconds.
     func replayIntro() {
-        withAnimation(.easeOut(duration: 0.2)) { forcedIntro = true }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in self?.forcedIntro = false }
+        replayGeneration += 1
+        let generation = replayGeneration
+        let lyricsOnScreen = state.track != nil && state.lyrics?.isSynced == true && state.lineIndex != nil
+            && !state.isInstrumental && !state.audioLooksBlocked && !listeningPaused && !showsIntro
+        let useSample = !lyricsOnScreen
+        withAnimation(.easeOut(duration: 0.25)) {
+            if useSample { sample = Self.sampleState }
+            forcedIntro = true
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
+            guard let self, self.replayGeneration == generation else { return }
+            self.forcedIntro = false
+        }
+        guard useSample else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6.5) { [weak self] in
+            guard let self, self.replayGeneration == generation else { return }
+            withAnimation(.easeInOut(duration: 0.6)) { self.sample = nil }
+        }
     }
+
+    static let sampleState: NowPlaying = {
+        var np = NowPlaying()
+        np.status = .tracking
+        np.track = RecognizedTrack(id: "sika-sample", title: "Sample Song", artist: "Sika", album: "Lyrics preview",
+                                   isrc: nil, artworkURL: nil, offset: 0)
+        np.lyrics = Lyrics(source: "sample", lines: LRCParser.parse("""
+            [00:01]This is how the lyrics come in
+            [00:04]Line by line, as the song goes on
+            [00:07]The current line stays bright
+            [00:10]The others wait their turn
+            [00:13]Pick Rise, Fade or Zoom
+            """), plain: nil)
+        np.lineIndex = 0
+        return np
+    }()
 }
 
 /// Keys: F or ⌃⌘F toggles full screen, Esc leaves it, ⌘W closes (the app has no main menu for these).
@@ -58,10 +100,22 @@ final class LyricsStageController: NSObject, NSWindowDelegate {
     private var hideAfterFullScreen = false
     private var artworkURL: URL?
     private var artworkTask: URLSessionDataTask?
+    private var introObserver: AnyCancellable?
 
     init(settings: AppSettings, openPrivacySettings: @escaping () -> Void) {
         self.settings = settings
         self.openPrivacySettings = openPrivacySettings
+        super.init()
+        // Picking another intro animation plays it right away, so the choice is visible.
+        introObserver = settings.$stageIntro.dropFirst().removeDuplicates().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.replayIntro() }       // @Published fires before the value is stored
+        }
+    }
+
+    /// Settings → Lyrics Window → Replay, and a new intro choice. Only while the window is open.
+    func replayIntro() {
+        guard isVisible else { return }
+        model.replayIntro()
     }
 
     var isVisible: Bool { window?.isVisible ?? false }
@@ -177,17 +231,18 @@ struct LyricsStageView: View {
     @State private var hideControls: DispatchWorkItem?
     @State private var showAppearance = false
 
-    private var np: NowPlaying { model.state }
+    private var np: NowPlaying { model.sample ?? model.state }
     private var size: CGFloat { CGFloat(settings.stageFontSize) }
     private var design: Font.Design { settings.stageFontDesign.design }
 
     private enum Screen: Equatable { case status, intro, lyrics, plain, instrumental, noLyrics }
 
     private var screen: Screen {
-        if model.listeningPaused || np.audioLooksBlocked || np.track == nil { return .status }
+        if model.sample == nil, model.listeningPaused { return .status }
+        if np.audioLooksBlocked || np.track == nil { return .status }
         if np.isInstrumental { return .instrumental }
         guard let lyrics = np.lyrics else { return .intro }              // loading (or none found)
-        if lyrics.isSynced { return model.showsIntro || model.forcedIntro ? .intro : .lyrics }
+        if lyrics.isSynced { return (model.sample == nil && model.showsIntro) || model.forcedIntro ? .intro : .lyrics }
         if let p = lyrics.plain, !p.isEmpty { return .plain }
         return .noLyrics
     }
@@ -237,7 +292,7 @@ struct LyricsStageView: View {
         let track = np.track
         let hint = np.lyrics?.romanizationHint ?? .none
         return VStack(alignment: horizontal, spacing: size * 0.22) {
-            if let art = model.artwork {
+            if let art = model.shownArtwork {
                 Image(nsImage: art).resizable().aspectRatio(1, contentMode: .fill)
                     .frame(width: size * 4, height: size * 4)
                     .clipShape(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
@@ -311,7 +366,7 @@ struct LyricsStageView: View {
     @ViewBuilder private var header: some View {
         if settings.stageShowHeader, let t = np.track, screen != .intro, screen != .status {
             HStack(spacing: 12) {
-                if let art = model.artwork {
+                if let art = model.shownArtwork {
                     Image(nsImage: art).resizable().aspectRatio(1, contentMode: .fill)
                         .frame(width: 46, height: 46)
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -539,7 +594,7 @@ struct StageBackgroundView: View {
             switch settings.stageBackground {
             case .artwork:
                 gradient
-                if let art = model.artwork {
+                if let art = model.shownArtwork {
                     Color.clear.overlay(
                         Image(nsImage: art).resizable().interpolation(.medium).aspectRatio(contentMode: .fill)
                             .scaleEffect(1.35)
@@ -638,7 +693,7 @@ struct StageAppearanceForm: View {
             } header: {
                 Text("Animation")
             } footer: {
-                Text("How the song title turns into the first line of the lyrics.")
+                Text("How the song title turns into the first line of the lyrics. A new choice plays at once in the open lyrics window; with no song playing, sample lyrics show it.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {

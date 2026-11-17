@@ -15,6 +15,15 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+## [0.8.1+11] - 2026-11-17
+
+### Fixed
+- **Lyrics window → Intro animation** (Mac): choosing Rise, Fade, Zoom or None
+  showed nothing, because the intro only plays when a song starts. A new
+  choice now plays at once in the open lyrics window; with no song's lyrics
+  on screen, sample lyrics show it for a few seconds. Settings → Lyrics Window
+  has a Replay button too (while the window is open), like the Aa popover.
+
 ## [0.8.0+10] - 2026-11-17
 
 ### Added

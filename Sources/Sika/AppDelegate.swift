@@ -74,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             settings: settings,
             position: { [weak self] in self?.engine?.snapshot.position ?? 0 })
         stage = LyricsStageController(settings: settings, openPrivacySettings: { [weak self] in self?.openPrivacy() })
+        settingsWindow.replayStageIntro = { [weak self] in self?.stage.replayIntro() }
 
         buildMenu()
         registerHotKeys()

@@ -14,6 +14,8 @@ final class SettingsWindowController {
     private let selection = Selection()
     /// Builds the diagnostics text (set by AppDelegate).
     var diagnostics: () -> String = { "" }
+    /// Plays the lyrics window's intro animation again (set by AppDelegate).
+    var replayStageIntro: () -> Void = {}
 
     init(settings: AppSettings, paths: AppPaths) {
         self.settings = settings
@@ -24,7 +26,8 @@ final class SettingsWindowController {
         if let tab { selection.tab = tab }
         if window == nil {
             let view = SettingsView(settings: settings, paths: paths, selection: selection,
-                                    diagnostics: { [weak self] in self?.diagnostics() ?? "" })
+                                    diagnostics: { [weak self] in self?.diagnostics() ?? "" },
+                                    replayStageIntro: { [weak self] in self?.replayStageIntro() })
             let w = NSWindow(contentViewController: NSHostingController(rootView: view))
             w.title = "Sika Settings"
             w.styleMask = [.titled, .closable]
@@ -42,12 +45,13 @@ struct SettingsView: View {
     let paths: AppPaths
     @ObservedObject var selection: SettingsWindowController.Selection
     let diagnostics: () -> String
+    let replayStageIntro: () -> Void
 
     var body: some View {
         TabView(selection: $selection.tab) {
             GeneralTab(settings: settings).tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsWindowController.Tab.general)
             PanelTab(settings: settings).tabItem { Label("Lyrics Panel", systemImage: "text.bubble") }.tag(SettingsWindowController.Tab.panel)
-            StageTab(settings: settings).tabItem { Label("Lyrics Window", systemImage: "music.note.tv") }.tag(SettingsWindowController.Tab.stage)
+            StageTab(settings: settings, replayIntro: replayStageIntro).tabItem { Label("Lyrics Window", systemImage: "music.note.tv") }.tag(SettingsWindowController.Tab.stage)
             ShortcutsTab().tabItem { Label("Shortcuts", systemImage: "keyboard") }.tag(SettingsWindowController.Tab.shortcuts)
             AboutTab(settings: settings, paths: paths, diagnostics: diagnostics).tabItem { Label("About", systemImage: "info.circle") }.tag(SettingsWindowController.Tab.about)
         }
@@ -213,6 +217,7 @@ private struct PanelLivePreview: View {
 
 private struct StageTab: View {
     @ObservedObject var settings: AppSettings
+    let replayIntro: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -225,7 +230,7 @@ private struct StageTab: View {
             .formStyle(.grouped)
             .frame(height: 110)
             .scrollDisabled(true)
-            StageAppearanceForm(settings: settings)
+            StageAppearanceForm(settings: settings, replayIntro: settings.stageVisible ? replayIntro : nil)
         }
     }
 }
