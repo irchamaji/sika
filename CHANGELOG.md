@@ -15,6 +15,16 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+## [0.9.7+20] - 2026-11-17
+
+### Changed
+- **Lyrics window: first click only focuses it** (Mac), like any Mac window:
+  a click on the window while it isn't focused brings it forward, the next
+  click uses the button. This replaces the timing workarounds of 0.9.4–0.9.6
+  (delays, "focused 0.6 s ago", reopen-once), so popovers open at once and
+  never flash shut. Done with the standard AppKit rule (`acceptsFirstMouse`
+  false on the window's hosting view).
+
 ## [0.9.6+19] - 2026-11-17
 
 ### Fixed
