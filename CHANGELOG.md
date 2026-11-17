@@ -15,6 +15,12 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+### Changed
+- **Lyrics window line change easing** (Mac): the lines now start moving with
+  a little ease-in and settle with a long, smooth ease-out (cubic-bezier
+  0.25, 0, 0.1, 1) instead of a spring; same duration (99 % at ~0.45 s), no
+  overshoot. The current line's highlight uses the same curve.
+
 ## [0.9.9+22] - 2026-11-17
 
 ### Changed

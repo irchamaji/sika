@@ -577,6 +577,10 @@ struct StageLyricsView: View {
     @State private var heights: [Int: CGFloat] = [:]
     @State private var revealed = StageLyricsView.startRevealed
 
+    /// Line change: a gentle start (a little ease-in) and a long, smooth ease-out, no overshoot.
+    /// 0.55 s reaches 99 % at about 0.45 s, as the spring it replaces (response 0.62, damping 0.86) did.
+    static let lineChange = Animation.timingCurve(0.25, 0, 0.1, 1, duration: 0.55)
+
     private var size: CGFloat { CGFloat(settings.stageFontSize) }
     private var spacing: CGFloat { size * CGFloat(settings.stageLineSpacing) }
     private var anchor: UnitPoint {
@@ -596,7 +600,7 @@ struct StageLyricsView: View {
                         .frame(width: width, alignment: Alignment(horizontal: settings.stageAlignment.horizontal, vertical: .top))
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[i] = $0 }
                         .offset(x: (geo.size.width - width) / 2, y: scroll + tops[i])
-                        .animation(.spring(response: 0.62, dampingFraction: 0.86).delay(scrollDelay(i)), value: focus)
+                        .animation(Self.lineChange.delay(scrollDelay(i)), value: focus)
                         .modifier(reveal(i))
                         .animation(revealAnimation(i), value: revealed)
                 }
@@ -650,7 +654,7 @@ struct StageLyricsView: View {
         .scaleEffect(isCurrent ? 1 : 0.96, anchor: anchor)
         .opacity(isCurrent ? 1 : upcoming ? min(1, settings.stageInactiveOpacity * 1.8) : settings.stageInactiveOpacity * (i < focus ? 0.8 : 1))
         .blur(radius: settings.stageBlurInactive && !isCurrent && !upcoming ? min(CGFloat(distance), 4) * max(0.8, size / 40) : 0)
-        .animation(.easeOut(duration: 0.35), value: isCurrent)
+        .animation(.timingCurve(0.25, 0, 0.1, 1, duration: 0.35), value: isCurrent)
     }
 
     // MARK: Reveal
