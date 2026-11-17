@@ -76,6 +76,34 @@ enum PanelPreview {
         }
         (settings.panelBackground, settings.panelTextColor, settings.panelSecondaryColor,
          settings.panelBackgroundColor, settings.panelBackgroundOpacity, settings.panelFontDesign) = original
+
+        // The lyrics window (gradient background: ImageRenderer has no artwork to show).
+        let stageOriginal = (settings.stageBackground, settings.stageAlignment)
+        let viva = "[00:13]I used to rule the world\n[00:17]Seas would rise when I gave the word\n[00:19]Now in the morning, I sleep alone\n[00:23]Sweep the streets I used to own\n[00:27]\n[00:30]I used to roll the dice\n[00:33]Feel the fear in my enemy's eyes"
+        let stageSamples: [(String, NowPlaying, Bool, AppSettings.PanelAlignment)] = [
+            ("stage-1-intro", np("Viva La Vida", "Coldplay", viva, line: nil), true, .leading),
+            ("stage-2-lyrics", np("Viva La Vida", "Coldplay", viva, line: 2), false, .leading),
+            ("stage-3-japanese-center", np("夜に駆ける", "YOASOBI", "[00:01]沈むように溶けてゆくように\n[00:06]二人だけの空が広がる夜に\n[00:12]「さよなら」だけだった\n[00:16]その一言で全てが分かった", line: 1), false, .center),
+            ("stage-4-identifying", searching, true, .leading),
+        ]
+        StageLyricsView.startRevealed = true
+        for (name, state, intro, align) in stageSamples {
+            settings.stageBackground = .gradient
+            settings.stageAlignment = align
+            let model = StageModel()
+            model.state = state
+            model.showsIntro = intro
+            let view = LyricsStageView(model: model, settings: settings,
+                                       actions: StageActions(openPrivacySettings: {}, toggleFullScreen: {}))
+                .frame(width: 1200, height: 760)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 1
+            if let image = renderer.nsImage, let tiff = image.tiffRepresentation,
+               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                try? png.write(to: dir.appendingPathComponent("\(name).png"))
+            }
+        }
+        (settings.stageBackground, settings.stageAlignment) = stageOriginal
         print("previews written to \(dir.path)")
     }
 }

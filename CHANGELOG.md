@@ -15,7 +15,21 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+## [0.8.0+10] - 2026-11-17
+
 ### Added
+- **Show Lyrics Window** (Mac): a new menu toggle (⌥⌘L in the menu, off by
+  default) opens a window with every line of the song, large, Apple Music
+  style: the current line sits in the upper third (or the middle) and the
+  other lines dim and blur around it, scrolling in a short wave. It can go
+  full screen (green button, double-click, F or ⌃⌘F; Esc leaves). Before the
+  first line it shows the song's title card, which then animates into the
+  first line (Rise, Fade, Zoom or None). Background: blurred cover art, a
+  gradient or a solid colour. Settings → Lyrics Window, or the Aa button in
+  the window, sets size, font, bold, alignment, line spacing, colours, how
+  visible and blurred the other lines are, pronunciation, the corner title
+  and the intro animation. Closing the window turns the toggle off.
+
 - **Listen To → YouTube Music App (Pear Desktop), Then PC Audio** (Windows):
   the Mac feature from 0.7.0+9, ported. While Pear Desktop plays, the song,
   its length and its exact position come from its API Server plugin; Shazam

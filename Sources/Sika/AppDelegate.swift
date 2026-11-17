@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var panel: LyricsPanelController!
     private var settingsWindow: SettingsWindowController!
     private var lyricsWindow: LyricsWindowController!
+    private var stage: LyricsStageController!
     private var settingsObserver: AnyCancellable?
 
     // Menu items that change
@@ -29,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var reloadItem: NSMenuItem!
     private var menuBarToggle: NSMenuItem!
     private var panelToggle: NSMenuItem!
+    private var stageToggle: NSMenuItem!
     private var pronunciationToggle: NSMenuItem!
     private var listenItems: [AppSettings.ListenMode: NSMenuItem] = [:]
     private var pauseItem: NSMenuItem!
@@ -71,10 +73,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             reidentify: { [weak self] in self?.engine?.reidentifyNow() }),
             settings: settings,
             position: { [weak self] in self?.engine?.snapshot.position ?? 0 })
+        stage = LyricsStageController(settings: settings, openPrivacySettings: { [weak self] in self?.openPrivacy() })
 
         buildMenu()
         registerHotKeys()
         startEngine()
+        stage.setVisible(settings.stageVisible)
 
         // Settings apply live. objectWillChange fires before the value changes, so hop a runloop turn.
         settingsObserver = settings.objectWillChange.sink { [weak self] _ in
@@ -131,9 +135,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Show lyrics in…
         menuBarToggle = item("Show Lyrics in Menu Bar", #selector(toggleMenuBarLyrics))
         panelToggle = item("Show Lyrics Panel", #selector(togglePanel), "l")
+        stageToggle = item("Show Lyrics Window", #selector(toggleStage), "l", mods: [.command, .option])
+        stageToggle.toolTip = "Every line, large, in a window you can make full screen"
         pronunciationToggle = item("Show Pronunciation", #selector(togglePronunciation), "p")
         pronunciationToggle.toolTip = "Romanised Japanese, Korean and Chinese lyrics"
-        [menuBarToggle, panelToggle, pronunciationToggle].forEach { menu.addItem($0) }
+        [menuBarToggle, panelToggle, stageToggle, pronunciationToggle].forEach { menu.addItem($0) }
         menu.addItem(.separator())
 
         // Listen to…
@@ -174,6 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func syncToggles() {
         menuBarToggle.state = settings.menuBarLyrics ? .on : .off
         panelToggle.state = settings.panelVisible ? .on : .off
+        stageToggle.state = settings.stageVisible ? .on : .off
         pronunciationToggle.state = settings.showPronunciation ? .on : .off
         for (mode, i) in listenItems { i.state = settings.listenMode == mode ? .on : .off }
     }
@@ -293,6 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !listeningPaused, engineMode != nil, engineMode != settings.listenMode { restartEngine() }
         engine?.setTrackingInterval(settings.recognitionInterval)
         panel.applySettings()
+        stage.setVisible(settings.stageVisible)
         syncToggles()
         refreshMenuBar()
         refreshPanel()
@@ -386,7 +394,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         track: \(s.track.map { "\($0.title) — \($0.artist) [\($0.id)] isrc=\($0.isrc ?? "-")" } ?? "none")
         position: \(String(format: "%.1f", s.position)) s, offset \(String(format: "%+.2f", s.lyricsOffset)) s
         lyrics: \(s.lyrics.map { "\($0.source), \($0.lines.count) lines, synced=\($0.isSynced)" } ?? "none")\(s.isInstrumental ? ", instrumental" : "")
-        settings: interval \(Int(settings.recognitionInterval)) s, panel \(settings.panelVisible ? "on" : "off"), pronunciation \(settings.showPronunciation ? "on" : "off")
+        settings: interval \(Int(settings.recognitionInterval)) s, panel \(settings.panelVisible ? "on" : "off"), lyrics window \(settings.stageVisible ? "on" : "off"), pronunciation \(settings.showPronunciation ? "on" : "off")
 
         --- last log lines ---
 
@@ -411,6 +419,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         o.showNextLine = settings.panelShowNextLine
         o.showPronunciation = settings.panelShowPronunciation
         panel.update(PanelContent.make(for: lastState, options: o, songShownAt: songShownAt))
+        stage.update(lastState, songShownAt: songShownAt, paused: listeningPaused)
     }
 
     /// Pulsing waveform while identifying; a plain note otherwise.
@@ -450,6 +459,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleInstrumental() { engine.map { $0.setInstrumental(!$0.snapshot.isInstrumental) } }
     @objc private func reloadLyrics() { engine?.reloadLyrics() }
     @objc private func togglePanel() { settings.panelVisible.toggle() }
+    @objc private func toggleStage() { settings.stageVisible.toggle() }
     @objc private func toggleMenuBarLyrics() { settings.menuBarLyrics.toggle() }
     @objc private func togglePronunciation() { settings.showPronunciation.toggle() }
     @objc private func chooseListenMode(_ sender: NSMenuItem) {

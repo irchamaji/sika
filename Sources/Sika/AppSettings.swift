@@ -83,6 +83,59 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    // MARK: Lyrics window (full-screen capable, every line, Apple Music style)
+    /// Off by default; the window's own close button turns it off again.
+    @Published var stageVisible: Bool { didSet { d.set(stageVisible, forKey: "stageVisible") } }
+    @Published var stageFontSize: Double { didSet { d.set(stageFontSize, forKey: "stageFontSize") } }
+    @Published var stageFontDesign: PanelFontDesign { didSet { d.set(stageFontDesign.rawValue, forKey: "stageFontDesign") } }
+    @Published var stageBold: Bool { didSet { d.set(stageBold, forKey: "stageBold") } }
+    @Published var stageAlignment: PanelAlignment { didSet { d.set(stageAlignment.rawValue, forKey: "stageAlignment") } }
+    /// Space between lines, as a multiple of the font size.
+    @Published var stageLineSpacing: Double { didSet { d.set(stageLineSpacing, forKey: "stageLineSpacing") } }
+    @Published var stageTextColor: Color { didSet { d.set(stageTextColor.hex, forKey: "stageTextColor") } }
+    /// How visible the lines that aren't being sung are (0…1).
+    @Published var stageInactiveOpacity: Double { didSet { d.set(stageInactiveOpacity, forKey: "stageInactiveOpacity") } }
+    /// Blur the other lines, more the further they are from the current one.
+    @Published var stageBlurInactive: Bool { didSet { d.set(stageBlurInactive, forKey: "stageBlurInactive") } }
+    @Published var stageLinePosition: StageLinePosition { didSet { d.set(stageLinePosition.rawValue, forKey: "stageLinePosition") } }
+    @Published var stageShowPronunciation: Bool { didSet { d.set(stageShowPronunciation, forKey: "stageShowPronunciation") } }
+    /// Song title, artist and artwork in the top-left corner.
+    @Published var stageShowHeader: Bool { didSet { d.set(stageShowHeader, forKey: "stageShowHeader") } }
+    @Published var stageBackground: StageBackground { didSet { d.set(stageBackground.rawValue, forKey: "stageBackground") } }
+    @Published var stageBackgroundColor: Color { didSet { d.set(stageBackgroundColor.hex, forKey: "stageBackgroundColor") } }
+    /// Darkens the artwork / gradient so the text stays readable (0…0.9).
+    @Published var stageBackgroundDim: Double { didSet { d.set(stageBackgroundDim, forKey: "stageBackgroundDim") } }
+    /// How the song's title card turns into the lyrics when the first line starts.
+    @Published var stageIntro: StageIntro { didSet { d.set(stageIntro.rawValue, forKey: "stageIntro") } }
+
+    enum StageBackground: String, CaseIterable, Identifiable {
+        case artwork, gradient, solid
+        var id: String { rawValue }
+        var label: String { ["artwork": "Artwork", "gradient": "Gradient", "solid": "Solid"][rawValue]! }
+    }
+
+    enum StageLinePosition: String, CaseIterable, Identifiable {
+        case upper, middle
+        var id: String { rawValue }
+        var label: String { ["upper": "Upper third", "middle": "Middle"][rawValue]! }
+        /// Where the current line's centre sits, as a fraction of the window height.
+        var fraction: CGFloat { self == .upper ? 0.36 : 0.5 }
+    }
+
+    enum StageIntro: String, CaseIterable, Identifiable {
+        case rise, fade, zoom, none
+        var id: String { rawValue }
+        var label: String { ["rise": "Rise", "fade": "Fade", "zoom": "Zoom", "none": "None"][rawValue]! }
+    }
+
+    func resetStageAppearance() {
+        stageFontSize = 44; stageFontDesign = .standard; stageBold = true; stageAlignment = .leading
+        stageLineSpacing = 0.55; stageTextColor = .white; stageInactiveOpacity = 0.35; stageBlurInactive = true
+        stageLinePosition = .upper; stageShowPronunciation = true; stageShowHeader = true
+        stageBackground = .artwork; stageBackgroundColor = Color(hex: "#1C1C2E")!; stageBackgroundDim = 0.35
+        stageIntro = .rise
+    }
+
     /// Back to the default look (keeps size and position of the panel window).
     func resetPanelAppearance() {
         panelFontSize = 24; panelBold = true; panelFontDesign = .rounded
@@ -115,6 +168,22 @@ final class AppSettings: ObservableObject {
         panelBackgroundOpacity = dbl("panelBackgroundOpacity", 0.55)
         panelFontDesign = PanelFontDesign(rawValue: ud.string(forKey: "panelFontDesign") ?? "") ?? .rounded
         panelShowControls = bool("panelShowControls", true)
+        stageVisible = bool("stageVisible", false)
+        stageFontSize = dbl("stageFontSize", 44)
+        stageFontDesign = PanelFontDesign(rawValue: ud.string(forKey: "stageFontDesign") ?? "") ?? .standard
+        stageBold = bool("stageBold", true)
+        stageAlignment = PanelAlignment(rawValue: ud.string(forKey: "stageAlignment") ?? "") ?? .leading
+        stageLineSpacing = dbl("stageLineSpacing", 0.55)
+        stageTextColor = Color(hex: ud.string(forKey: "stageTextColor") ?? "") ?? .white
+        stageInactiveOpacity = dbl("stageInactiveOpacity", 0.35)
+        stageBlurInactive = bool("stageBlurInactive", true)
+        stageLinePosition = StageLinePosition(rawValue: ud.string(forKey: "stageLinePosition") ?? "") ?? .upper
+        stageShowPronunciation = bool("stageShowPronunciation", true)
+        stageShowHeader = bool("stageShowHeader", true)
+        stageBackground = StageBackground(rawValue: ud.string(forKey: "stageBackground") ?? "") ?? .artwork
+        stageBackgroundColor = Color(hex: ud.string(forKey: "stageBackgroundColor") ?? "") ?? Color(hex: "#1C1C2E")!
+        stageBackgroundDim = dbl("stageBackgroundDim", 0.35)
+        stageIntro = StageIntro(rawValue: ud.string(forKey: "stageIntro") ?? "") ?? .rise
     }
 }
 

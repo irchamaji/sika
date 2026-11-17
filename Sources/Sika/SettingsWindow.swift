@@ -5,7 +5,7 @@ import SwiftUI
 
 /// The Settings window (⌘,). A plain NSWindow hosting SwiftUI, since the app has no SwiftUI App scene.
 final class SettingsWindowController {
-    enum Tab: Hashable { case general, panel, shortcuts, about }
+    enum Tab: Hashable { case general, panel, stage, shortcuts, about }
     final class Selection: ObservableObject { @Published var tab: Tab = .general }
 
     private var window: NSWindow?
@@ -47,6 +47,7 @@ struct SettingsView: View {
         TabView(selection: $selection.tab) {
             GeneralTab(settings: settings).tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsWindowController.Tab.general)
             PanelTab(settings: settings).tabItem { Label("Lyrics Panel", systemImage: "text.bubble") }.tag(SettingsWindowController.Tab.panel)
+            StageTab(settings: settings).tabItem { Label("Lyrics Window", systemImage: "music.note.tv") }.tag(SettingsWindowController.Tab.stage)
             ShortcutsTab().tabItem { Label("Shortcuts", systemImage: "keyboard") }.tag(SettingsWindowController.Tab.shortcuts)
             AboutTab(settings: settings, paths: paths, diagnostics: diagnostics).tabItem { Label("About", systemImage: "info.circle") }.tag(SettingsWindowController.Tab.about)
         }
@@ -208,6 +209,25 @@ private struct PanelLivePreview: View {
         np.lineIndex = 0
         return PanelContent.make(for: np, songShownAt: nil)
     }()
+}
+
+private struct StageTab: View {
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Toggle("Show the lyrics window", isOn: $settings.stageVisible)
+                Text("Every line of the song, large. Full screen: the green button, double-click, F or ⌃⌘F; Esc leaves it. "
+                     + "The Aa button in the window changes the look while you watch.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .formStyle(.grouped)
+            .frame(height: 110)
+            .scrollDisabled(true)
+            StageAppearanceForm(settings: settings)
+        }
+    }
 }
 
 private struct ShortcutsTab: View {
