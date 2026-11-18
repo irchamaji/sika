@@ -55,6 +55,12 @@ Install into `/Applications` (builds, quits the running copy, replaces it, launc
 scripts/install.sh
 ```
 
+The app icon is drawn in code. After changing the design, regenerate the macOS icon (`assets/icon/`) and the Windows icon (`windows/src/Sika.App/Assets/Sika.png`, `Sika.ico`), then commit the results:
+
+```bash
+swift scripts/make-icon.swift
+```
+
 ### Versioning
 
 `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` live in [version.env](version.env); `build-app.sh` writes them into the app's `CFBundleShortVersionString` and `CFBundleVersion`.

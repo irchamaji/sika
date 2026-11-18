@@ -15,7 +15,16 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+### Added
+- **App icon** (Mac): Sika now has its own icon in Finder, Launchpad,
+  Spotlight and permission dialogs instead of the generic one. It is drawn by
+  `scripts/make-icon.swift` (white note on a purple-to-pink squircle, macOS
+  icon grid, 16–1024 px).
+
 ### Changed
+- **Windows icon redrawn** from the same source as the Mac icon (same design,
+  a little smoother).
+
 - **Lyrics window line change easing** (Mac): the lines now start moving with
   a little ease-in and settle with a long, smooth ease-out (cubic-bezier
   0.25, 0, 0.1, 1) instead of a spring; same duration (99 % at ~0.45 s), no
