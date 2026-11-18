@@ -23,6 +23,10 @@ final class PanelModel: ObservableObject {
 final class LyricsPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    /// Stay exactly where the user put it. AppKit would push the panel above the Dock / menu bar
+    /// when restoring it, and the autosave would then overwrite the user's spot with that.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 /// Owns the panel window and decides when it's on screen.
@@ -63,12 +67,39 @@ final class LyricsPanelController {
         panel.contentView = container
 
         // Remember where the user put it and how big; default: bottom centre of the main screen.
-        if !panel.setFrameUsingName("sikaLyricsPanel"), let screen = NSScreen.main {
+        // A saved frame that's no longer visible on any screen (display unplugged) falls back to the default.
+        if let saved = Self.savedFrame(), NSScreen.screens.contains(where: {
+            let visible = $0.frame.intersection(saved)
+            return visible.width >= 80 && visible.height >= 40
+        }) {
+            panel.setFrame(saved, display: false)
+        } else if let screen = NSScreen.main {
             let f = screen.visibleFrame
             panel.setFrame(NSRect(x: f.midX - 380, y: f.minY + 80, width: 760, height: 150), display: false)
         }
-        panel.setFrameAutosaveName("sikaLyricsPanel")
+        for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: panel, queue: .main) { [weak panel] _ in
+                guard let panel else { return }
+                UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: Self.frameKey)
+            }
+        }
         applySettings()
+    }
+
+    /// Saved by hand instead of with a frame autosave name: AppKit's restore nudges the panel
+    /// above the Dock, and the autosave then overwrites the user's spot with the nudged one.
+    private static let frameKey = "lyricsPanelFrame"
+
+    private static func savedFrame() -> NSRect? {
+        let d = UserDefaults.standard
+        if let s = d.string(forKey: frameKey) {
+            let r = NSRectFromString(s)
+            return r.width > 0 && r.height > 0 ? r : nil
+        }
+        // Builds up to 0.9.9 used the autosave "x y w h screenX screenY screenW screenH".
+        let old = (d.string(forKey: "NSWindow Frame sikaLyricsPanel") ?? "").split(separator: " ").compactMap { Double($0) }
+        guard old.count >= 4, old[2] > 0, old[3] > 0 else { return nil }
+        return NSRect(x: old[0], y: old[1], width: old[2], height: old[3])
     }
 
     func applySettings() {
@@ -235,7 +266,6 @@ final class PanelMouseView: NSView {
         if dragEdges.isEmpty {
             // Move: AppKit runs the drag (snapping, screen edges) until the mouse goes up.
             window.performDrag(with: event)
-            window.saveFrame(usingName: "sikaLyricsPanel")
             return
         }
         startFrame = window.frame
@@ -263,7 +293,6 @@ final class PanelMouseView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         dragEdges = []
-        window?.saveFrame(usingName: "sikaLyricsPanel")
     }
 }
 

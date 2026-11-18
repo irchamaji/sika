@@ -30,6 +30,15 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
   0.25, 0, 0.1, 1) instead of a spring; same duration (99 % at ~0.45 s), no
   overshoot. The current line's highlight uses the same curve.
 
+### Fixed
+- **Floating lyrics panel keeps its exact position** (Mac): placed low on the
+  screen (over the Dock area) or near the menu bar, it came back nudged
+  inward after every launch, and that nudged spot overwrote the saved one.
+  The panel now saves its frame itself on every move or resize and restores
+  it exactly; only a frame that's no longer on any screen (display
+  unplugged) falls back to the default bottom-centre spot. The old saved
+  position is carried over.
+
 ## [0.9.9+22] - 2026-11-17
 
 ### Changed
