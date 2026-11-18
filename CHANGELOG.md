@@ -15,6 +15,8 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+## [0.9.10+23] - 2026-11-18
+
 ### Added
 - **App icon** (Mac): Sika now has its own icon in Finder, Launchpad,
   Spotlight and permission dialogs instead of the generic one. It is drawn by
