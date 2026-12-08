@@ -15,6 +15,20 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+### Added
+- **GitHub releases**: `scripts/release-github.sh` publishes the tagged build
+  on GitHub with both installers, `Sika-mac.dmg` (Mac) and
+  `Sika-win-Setup.exe` (Windows), plus the Velopack update files.
+- **MIT license** (`LICENSE`): Sika is open source.
+- **README → Pear Desktop**: what the Pear Desktop (YouTube Music) link does,
+  where to get Pear Desktop, and the setup steps; the release notes point to it.
+
+### Changed
+- **README rewritten for users and contributors**: what Sika is, download
+  links, features, shortcuts, how it works, privacy, technical overview,
+  build from source, contributing and credits. The Dynamic Lyrics research
+  moved to a Background section at the end.
+
 ## [0.9.10+23] - 2026-11-18
 
 ### Added
