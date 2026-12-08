@@ -177,12 +177,13 @@
                     <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" Text="Copies the app state and the last 80 log lines. No audio is ever included." />
 
                     <TextBlock Style="{StaticResource SectionHeader}" Text="Updates" />
+                    <CheckBox Content="Check for updates automatically" IsChecked="{Binding CheckUpdatesAutomatically}" Margin="0,0,0,6" />
                     <Grid Style="{StaticResource Row}">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                        <TextBox Text="{Binding UpdateSource, UpdateSourceTrigger=LostFocus}" ToolTip="A folder or web address with Sika releases (made by windows/scripts/publish.sh)" />
+                        <TextBox Text="{Binding UpdateSource, UpdateSourceTrigger=LostFocus}" ToolTip="Leave empty for GitHub releases, or a folder or web address with releases made by windows/scripts/publish.sh" />
                         <Button Grid.Column="1" Content="Check for Updates" Margin="8,0,0,0" Click="CheckUpdates_Click" />
                     </Grid>
-                    <TextBlock x:Name="UpdateText" Style="{StaticResource Caption}" Text="Where Sika looks for new versions: a folder or web address. Leave empty to never check." />
+                    <TextBlock x:Name="UpdateText" Style="{StaticResource Caption}" Text="Update source. Leave empty to get new versions from GitHub." />
                 </StackPanel>
             </ScrollViewer>
         </TabItem>

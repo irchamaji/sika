@@ -129,9 +129,12 @@ public sealed class AppSettings : INotifyPropertyChanged
     /// <summary>The lyrics window (stage) in a window; its full-screen frame is never saved.</summary>
     public double[]? StageBounds { get; set; }
 
-    /// <summary>Where Velopack looks for updates (a folder or URL with the releases); empty = no update checks.</summary>
+    /// <summary>Where Velopack looks for updates (a folder or URL with the releases); empty = GitHub releases.</summary>
     private string _updateSource = "";
     public string UpdateSource { get => _updateSource; set => Set(ref _updateSource, value ?? ""); }
+    /// <summary>Look for a new version at start and once a day (the installed app only).</summary>
+    private bool _checkUpdatesAutomatically = true;
+    public bool CheckUpdatesAutomatically { get => _checkUpdatesAutomatically; set => Set(ref _checkUpdatesAutomatically, value); }
 
     /// <summary>Back to the default look (keeps size and position of the panel window).</summary>
     public void ResetPanelAppearance()

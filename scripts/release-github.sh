@@ -2,6 +2,8 @@
 #
 # Publishes the tagged build as a GitHub release with both installers:
 #   Sika-mac.dmg         the Mac app (drag Sika to Applications)
+#   appcast.xml          the Mac update feed (Sparkle), signed with the "sika" key in this Mac's
+#                        Keychain; installed copies read it from releases/latest/download
 #   Sika-win-Setup.exe   the Windows installer (Velopack), plus the Velopack feed files of this
 #                        build (releases.win.json, the full .nupkg) so updates can later come from
 #                        GitHub. The local delta isn't uploaded: it is against whatever build was
@@ -17,7 +19,8 @@
 #   --skip-tests   passed to windows/scripts/publish.sh
 #   --draft        create the release as a draft (publish it on GitHub yourself)
 #   --dry-run      build both installers into build/release, upload nothing (any tree, any commit)
-# Needs: gh (logged in), ~/.dotnet + vpk (windows/scripts/publish.sh).
+# Needs: gh (logged in), ~/.dotnet + vpk (windows/scripts/publish.sh), the "sika-dev" certificate
+# (scripts/make-cert.sh) and the Sparkle key (README → Updates).
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -77,6 +80,11 @@ EOF
 
 echo "▸ Mac app"
 scripts/build-app.sh
+# An update signed differently from the installed app would lose the audio permission.
+if ! codesign -d -r- build/Sika.app 2>&1 | grep -q 'certificate leaf'; then
+    echo "Sika.app is ad-hoc signed; releases need the sika-dev certificate (scripts/make-cert.sh)." >&2
+    exit 1
+fi
 echo "▸ Sika-mac.dmg"
 stage="$out/dmg"
 mkdir -p "$stage"
@@ -84,6 +92,18 @@ ditto build/Sika.app "$stage/Sika.app"
 ln -s /Applications "$stage/Applications"
 hdiutil create -volname "Sika $version" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$out/Sika-mac.dmg" > /dev/null
 rm -rf "$stage"
+
+echo "▸ appcast.xml (Mac updates)"
+feed="$out/appcast"
+mkdir -p "$feed"
+cp "$out/Sika-mac.dmg" "$feed/"
+# Shown in the update window: this build's CHANGELOG section, without the install instructions.
+sed '/^---$/,$d' "$notes" > "$feed/Sika-mac.md"
+.build/artifacts/sparkle/Sparkle/bin/generate_appcast --account sika --maximum-deltas 0 --embed-release-notes \
+    --download-url-prefix "https://github.com/irchamaji/sika/releases/download/${tag//+/%2B}/" \
+    -o "$out/appcast.xml" "$feed"
+grep -q 'sparkle:edSignature=' "$out/appcast.xml" || { echo "appcast.xml has no signature." >&2; exit 1; }
+rm -rf "$feed"
 
 echo "▸ Windows installer"
 rel=windows/dist/Releases
@@ -120,4 +140,4 @@ fi
 
 echo "▸ GitHub release $tag"
 gh release create "$tag" --verify-tag --title "Sika $version (build $build)" --notes-file "$notes" \
-    "${gh_args[@]}" "$out"/Sika-mac.dmg "$out"/Sika-win-Setup.exe "$out"/releases.win.json "$out/$pack-full.nupkg"
+    "${gh_args[@]}" "$out"/Sika-mac.dmg "$out"/appcast.xml "$out"/Sika-win-Setup.exe "$out"/releases.win.json "$out/$pack-full.nupkg"

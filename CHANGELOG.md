@@ -15,6 +15,18 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+### Added
+- **In-app updates** (Mac, Sparkle): Sika checks the latest GitHub release at
+  start and about once a day, and installs when you agree. Menu → Check for
+  Updates…, and a switch in Settings → About. `release-github.sh` now publishes
+  a signed `appcast.xml`. Debug: `--paused` starts without capturing audio.
+- **Updates from GitHub** (Windows): no update source needs to be typed in any
+  more. Sika checks at start and once a day, shows a notification, and installs
+  only after you confirm. Tray → Check for Updates…, and a switch in
+  Settings → About.
+
+Copies of 0.9.11 or older need one manual install to get this.
+
 ## [0.9.11+24] - 2026-12-08
 
 ### Added

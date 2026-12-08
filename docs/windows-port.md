@@ -186,3 +186,4 @@ W0 results so far (2026-11-13, Windows 11 Pro 26200, PC display languages id / e
 
 Known risks to watch in W0: the accent-policy blur (undocumented API) with rounded corners; WPF's Fluent theme (experimental) look; `JapanesePhoneticAnalyzer` long-input limit; muted output behaviour per driver.
 
+- **To verify on the PC (updates from GitHub, 2026-12-08):** written and compiled on the Mac, never run. Install a build with this change, publish a newer release, then check: the notification and the "Update to Sika …" tray item appear about 15 s after start; Tray → Check for Updates… asks before installing and restarts into the new version; Settings → About → Updates with an empty source says "Sika is up to date" on the newest build. An update source saved by an older build (a local folder) still wins over GitHub until it is cleared.

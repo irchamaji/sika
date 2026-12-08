@@ -78,7 +78,7 @@ Sika's menu says when it is waiting for that Allow or for the restart. If you cl
 ### Privacy
 
 - Audio is only turned into a fingerprint in memory. It is never recorded or saved.
-- What leaves your computer: the fingerprint (to Shazam), the song title and artist (to LRCLIB), and nothing else. No analytics, no account.
+- What leaves your computer: the fingerprint (to Shazam), the song title and artist (to LRCLIB), and nothing else. No analytics, no account. Sika also asks GitHub whether there is a newer version (turn it off in Settings → About).
 - Settings, history, per-song timing and the lyrics cache stay on your computer (Mac: `~/Library/Application Support/sika`).
 
 ### Good to know
@@ -186,12 +186,31 @@ scripts/bump-build.sh                    # build +1; add --version 0.4.0 for a n
 git commit -am "…"                       # the commit that holds the build
 scripts/install.sh                       # keeps the previous copy in ~/Backups/sika/
 scripts/tag-release.sh                   # tags HEAD as v<version>+<build>
-scripts/release-github.sh                # GitHub release with Sika-mac.dmg + Sika-win-Setup.exe
+scripts/release-github.sh                # GitHub release with both installers and update feeds
 ```
 
 `release-github.sh` builds the Mac DMG and the Windows installer (`windows/scripts/publish.sh`), pushes the tag if needed and creates the GitHub release with the build's CHANGELOG section as notes. The asset names never change, so the download links above always give the newest release. `--dry-run` builds both into `build/release` and uploads nothing; `--draft` makes a draft release.
 
 `bump-build.sh` refuses a version that isn't `X.Y.Z` or a build number at or below the highest tag. `tag-release.sh` refuses a dirty tree or a version with no CHANGELOG section. `install.sh` warns when the build number is already tagged on another commit.
+
+## Updates
+
+Installed copies update themselves from the latest GitHub release. Both check at start and about once a day, install only when you agree, and have **Check for Updates…** in their menu.
+
+| | Mac | Windows |
+|---|---|---|
+| Updater | [Sparkle](https://sparkle-project.org) | [Velopack](https://velopack.io) |
+| Feed (made by `release-github.sh`) | `appcast.xml` | `releases.win.json` + `.nupkg` |
+
+A release marked as latest on GitHub reaches every user, so use `--draft` to look first.
+
+Mac updates are signed twice: with the `sika-dev` certificate (keeps the audio permission) and with a Sparkle EdDSA key, whose public half is in `scripts/build-app.sh`. Both private keys live only in the login Keychain of the Mac that releases. **Back them up**: without them, installed copies can't be updated automatically. To export the Sparkle key to a file (keep it out of the repo):
+
+```bash
+.build/artifacts/sparkle/Sparkle/bin/generate_keys --account sika -x ~/sika-sparkle.key
+```
+
+On a new Mac, import it with the same command and `-f` instead of `-x`.
 
 ## Background
 
@@ -213,6 +232,7 @@ Issues and pull requests are welcome. Please run `scripts/test.sh` (and `dotnet 
 - [SongRec](https://github.com/marin-m/SongRec): the documented Shazam fingerprint algorithm that Sika's own implementation follows.
 - [Pear Desktop](https://github.com/pear-devs/pear-desktop): the YouTube Music desktop app and its API Server.
 - [Velopack](https://velopack.io): the Windows installer and updates.
+- [Sparkle](https://sparkle-project.org): Mac updates.
 
 ## License
 

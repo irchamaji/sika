@@ -15,6 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var versionsWindow: LyricsVersionsWindowController!
     private var versionsItem: NSMenuItem!
     private var settingsObserver: AnyCancellable?
+    private let updater = AppUpdater()
+    private var updateItem: NSMenuItem!
 
     // Menu items that change
     private let songItem = NSMenuItem(title: "Not listening", action: nil, keyEquivalent: "")
@@ -65,7 +67,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             openSettings: { [weak self] in self?.settingsWindow.show(.panel) },
             openLyricsWindow: { [weak self] in self?.lyricsWindow.show() },
             findVersions: { [weak self] in self?.versionsWindow.show() }))
-        settingsWindow = SettingsWindowController(settings: settings, paths: paths)
+        updater.start()
+        settingsWindow = SettingsWindowController(settings: settings, paths: paths, updater: updater)
         settingsWindow.diagnostics = { [weak self] in self?.diagnosticsText() ?? "" }
         lyricsWindow = LyricsWindowController(actions: LyricsWindowActions(
             syncToLine: { [weak self] in self?.engine?.syncToLine($0) },
@@ -86,7 +89,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         buildMenu()
         registerHotKeys()
-        startEngine()
+        // Debug: `--paused` starts without capturing audio (no permission prompt), for update tests.
+        if ProcessInfo.processInfo.arguments.contains("--paused") {
+            listeningPaused = true
+            render(NowPlaying())
+        } else {
+            startEngine()
+        }
         stage.setVisible(settings.stageVisible)
 
         // Settings apply live. objectWillChange fires before the value changes, so hop a runloop turn.
@@ -181,6 +190,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item("Copy Diagnostics", #selector(copyDiagnostics)),
             item("Open Lyrics Folder", #selector(openLyricsFolder)),
         ]))
+        updateItem = item("Check for Updates…", #selector(checkForUpdates))
+        updateItem.isHidden = !updater.isAvailable
+        updater.onPendingUpdate = { [weak self] version in
+            self?.updateItem.title = version.map { "Update to Sika \($0)…" } ?? "Check for Updates…"
+        }
+        menu.addItem(updateItem)
         menu.addItem(item("Settings…", #selector(openSettings), ","))
         menu.addItem(.separator())
         menu.addItem(item("Quit Sika", #selector(quit), "q"))
@@ -482,6 +497,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func openPrivacy() { PrivacySettings.open(lastState.input) }
     @objc private func openSettings() { settingsWindow.show() }
+    @objc private func checkForUpdates() { updater.checkForUpdates() }
     @objc private func showLyricsWindow() { lyricsWindow.show() }
     @objc private func findVersions() { versionsWindow.show() }
     @objc private func copyDiagnostics() {

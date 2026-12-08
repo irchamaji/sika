@@ -28,37 +28,43 @@ internal static class LoginItem
     }
 }
 
-/// <summary>Updates through Velopack (the Mac roadmap's Sparkle): checks the folder or URL set in Settings → About.</summary>
+/// <summary>Updates through Velopack (the Mac uses Sparkle): from the latest GitHub release, or the folder
+/// or web address set in Settings → About. Nothing is installed without the user saying so.</summary>
 internal static class Updates
 {
+    /// <summary>The newest release's assets: releases.win.json and its package (scripts/release-github.sh).</summary>
+    private const string GitHubFeed = "https://github.com/irchamaji/sika/releases/latest/download";
+
+    private static UpdateManager Manager(string source) =>
+        new(string.IsNullOrWhiteSpace(source) ? GitHubFeed : source.Trim());
+
+    /// <summary>False for development builds, which have nothing to replace.</summary>
     public static bool IsInstalled
     {
         get
         {
-            try { return new UpdateManager("https://localhost/none").IsInstalled; }
+            try { return Manager("").IsInstalled; }
             catch (Exception) { return false; }
         }
     }
 
-    /// <summary>Returns a message for the user. Restarts the app when an update was applied.</summary>
-    public static async Task<string> CheckAndApplyAsync(string source)
+    /// <summary>The newer version, or null when this one is the newest. Throws when the source can't be read.</summary>
+    public static async Task<UpdateInfo?> CheckAsync(string source) => await Manager(source).CheckForUpdatesAsync();
+
+    /// <summary>Downloads the update, then closes Sika, installs it and starts it again.</summary>
+    public static async Task InstallAsync(string source, UpdateInfo update)
     {
-        if (string.IsNullOrWhiteSpace(source)) return "Set an update source first.";
-        try
-        {
-            var mgr = new UpdateManager(source.Trim());
-            if (!mgr.IsInstalled) return "Updates work only in the installed app (not a development build).";
-            var info = await mgr.CheckForUpdatesAsync();
-            if (info is null) return "Sika is up to date.";
-            await mgr.DownloadUpdatesAsync(info);
-            Log.Info($"app: applying update {info.TargetFullRelease.Version}");
-            mgr.ApplyUpdatesAndRestart(info);
-            return "Restarting…";
-        }
-        catch (Exception e)
-        {
-            Log.Info($"app: update check failed: {e.Message}");
-            return $"Update check failed: {e.Message}";
-        }
+        var mgr = Manager(source);
+        await mgr.DownloadUpdatesAsync(update);
+        Log.Info($"app: applying update {update.TargetFullRelease.Version}");
+        mgr.ApplyUpdatesAndRestart(update);
+    }
+
+    /// <summary>"0.9.11-build.24" → "0.9.11 (24)", as shown in Settings and the Mac app.</summary>
+    public static string Display(UpdateInfo update)
+    {
+        var v = update.TargetFullRelease.Version.ToString();
+        var i = v.IndexOf("-build.", StringComparison.Ordinal);
+        return i < 0 ? v : $"{v[..i]} ({v[(i + "-build.".Length)..]})";
     }
 }

@@ -19,15 +19,17 @@ public partial class SettingsWindow : Window
     private readonly AppSettings _settings;
     private readonly AppPaths _paths;
     private readonly Func<string> _diagnostics;
+    private readonly Func<Task<string>> _checkForUpdates;
     private readonly Func<WasapiCaptureSource.OutputInfo?> _output;
     private readonly LyricsPanelView _preview;
 
-    public SettingsWindow(AppSettings settings, AppPaths paths, Func<string> diagnostics, Func<WasapiCaptureSource.OutputInfo?> output, Action replayStageIntro)
+    public SettingsWindow(AppSettings settings, AppPaths paths, Func<string> diagnostics, Func<WasapiCaptureSource.OutputInfo?> output, Action replayStageIntro, Func<Task<string>> checkForUpdates)
     {
         InitializeComponent();
         _settings = settings;
         _paths = paths;
         _diagnostics = diagnostics;
+        _checkForUpdates = checkForUpdates;
         _output = output;
         DataContext = settings;
         IntervalBox.ItemsSource = new[] { (5.0, "5 seconds"), (10.0, "10 seconds"), (20.0, "20 seconds"), (30.0, "30 seconds") }
@@ -132,7 +134,7 @@ public partial class SettingsWindow : Window
     private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
     {
         UpdateText.Text = "Checking…";
-        UpdateText.Text = await Updates.CheckAndApplyAsync(_settings.UpdateSource);
+        UpdateText.Text = await _checkForUpdates();
     }
 }
 

@@ -61,5 +61,57 @@ From the first day of real listening (2026-11-13, many hours of real songs).
 |---|---|---|---|
 | 3.15 | **Customisable shortcuts** | Record your own key combos in Settings → Shortcuts (today: fixed ⌃⌥⌘ set). | S–M |
 | 3.16 | **Official ShazamKit (optional)** | Only if you ever join the Apple Developer Program ($99/yr): drop in behind the existing `Recognizer` protocol as a fallback if the free endpoint breaks. | S |
-| 3.17 | **Auto-update** | Sparkle (or a simple "new version" check) if Sika is ever shared with others. Fits the versioning in `version.env` / CHANGELOG. | M |
+| 3.17 | ~~**Auto-update**~~ | Done: Sparkle (Mac) and Velopack (Windows) from GitHub releases (README → Updates). | M |
 | 3.18 | **Blur in preview renders** | `--render-preview` can't draw the blur background (ImageRenderer limitation). Render the blur variant via an off-screen window snapshot instead. | S |
+
+## 4. More ideas (2026-11-17)
+
+Brainstormed, not yet sized or decided. Numbered separately so section 3 keeps its numbers.
+
+### Lyrics experience
+
+| | Idea | Notes |
+|---|---|---|
+| 4.1 | **Moving artwork background** | The lyrics window already has an Artwork background (static, dimmed). Let it drift slowly (blurred colour blobs from the artwork, like Apple Music), optionally also behind the floating panel. Respect Reduce Motion. |
+| 4.2 | **Sing-along mode** | Show the next line faintly ~0.5 s early (lead-in), and a ●●● countdown during long instrumental gaps. |
+| 4.3 | **Automatic bilingual view** | When lyrics mix two languages or LRCLIB has a translated version, show the lines in pairs. |
+| 4.4 | **Plain lyrics → rough sync** | When LRCLIB only has plain lyrics, spread the lines over the song's length as a guess, then refine with the existing click-to-sync editor. |
+
+### Recognition
+
+| | Idea | Notes |
+|---|---|---|
+| 4.5 | **"What song is this?"** | One click in the menu: title, artist, links (Shazam / YouTube / Spotify), copy to clipboard. Handy for songs in videos or, with the microphone, in a café. |
+| 4.6 | **Songs in videos and films** | Recognise background music in Netflix / YouTube and save it to history tagged "from a video", without opening lyrics. |
+| 4.7 | **Playlist from history** | Export history to a Spotify or YouTube Music playlist (e.g. "heard this week"). |
+
+### Habits and stats
+
+| | Idea | Notes |
+|---|---|---|
+| 4.8 | **Listening stats** | A small "Wrapped": top artists, hours listened, most repeated songs. The history store already has the data (may need more than the last 200). |
+| 4.9 | **Favourite lines** | Mark a lyric line as a favourite, collect them in one place; feeds Share as image (3.10). |
+
+### macOS integration
+
+| | Idea | Notes |
+|---|---|---|
+| 4.10 | **Desktop / Notification Center widget** | Current line or last song. Needs a WidgetKit extension (check whether that works without a paid developer account). |
+| 4.11 | **Shortcuts / App Intents** | "What song is this?", "Pause Listening", "Open lyrics window", so it can be automated. |
+| 4.12 | **Lyrics screensaver** | The lyrics window as a screensaver while the Mac is idle and music plays. |
+| 4.13 | **Pause with Focus** | Pause Listening automatically when a chosen Focus (Work, Meeting) is on. Complements 1.4. |
+
+### Creators and learning
+
+| | Idea | Notes |
+|---|---|---|
+| 4.14 | **Lyric video export** | Render a clip of the song with animated lyrics as a 9:16 MP4 for stories / reels (audio only from the user's own capture; mind copyright). |
+| 4.15 | **Tap a word** | In a language-learning mode, tap a word for its meaning and reading (macOS dictionary), save it to a vocabulary list. Extends 3.11. |
+
+### Robustness
+
+| | Idea | Notes |
+|---|---|---|
+| 4.16 | **When Shazam breaks** | Track the error rate; if the free endpoint changes, say so clearly in the menu, and consider a fallback such as AcoustID / Chromaprint (free, open). |
+| 4.17 | **Offline mode** | Pre-cache lyrics for the songs in history. |
+| 4.18 | **Sync settings Mac ↔ Windows** | Per-song offsets and picked lyric versions shared through iCloud Drive or a chosen folder (both apps use the same JSON stores). |

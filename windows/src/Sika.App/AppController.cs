@@ -46,6 +46,12 @@ public sealed class AppController : IDisposable
     private readonly Separator _stateSeparator = new();
     private readonly MenuItem _adjustItem = new() { Header = "Adjust Lyrics" };
     private readonly MenuItem _sourceItem = Info("");
+    // Updates
+    private MenuItem _updateItem = null!;
+    private readonly DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromSeconds(15) };
+    private string? _announcedUpdate;
+    private bool _updating;
+
     private MenuItem _earlierItem = null!, _laterItem = null!, _resetOffsetItem = null!, _instrumentalItem = null!, _reloadItem = null!;
     private MenuItem _panelToggle = null!, _stageToggle = null!, _pronunciationToggle = null!, _versionsItem = null!;
     private MenuItem _pauseItem = null!, _reidentifyItem = null!;
@@ -109,6 +115,10 @@ public sealed class AppController : IDisposable
         StartEngine();
         Render(_engine?.Snapshot ?? new NowPlaying());
         SetStageVisible(_settings.StageVisible);
+
+        // Shortly after start, then once a day.
+        _updateTimer.Tick += async (_, _) => { _updateTimer.Interval = TimeSpan.FromDays(1); await CheckInBackgroundAsync(); };
+        if (Updates.IsInstalled && !_options.AllowSecondInstance) _updateTimer.Start();
 
         foreach (var w in _options.Show)
         {
@@ -220,6 +230,9 @@ public sealed class AppController : IDisposable
                  })
             troubleshooting.Items.Add(i);
         _menu.Items.Add(troubleshooting);
+        _updateItem = Item("Check for Updates…", () => _ = CheckForUpdatesAsync());
+        if (!Updates.IsInstalled) _updateItem.Visibility = Visibility.Collapsed;
+        _menu.Items.Add(_updateItem);
         _menu.Items.Add(Item("Settings…", () => ShowSettings(null)));
         _menu.Items.Add(new Separator());
         _menu.Items.Add(Item("Quit Sika", Quit));
@@ -531,7 +544,8 @@ public sealed class AppController : IDisposable
 
     private void ShowSettings(SettingsWindow.Tab? tab)
     {
-        _settingsWindow ??= new SettingsWindow(_settings, _paths, DiagnosticsText, () => CaptureInUse()?.Output(), () => _stage?.ReplayIntro());
+        _settingsWindow ??= new SettingsWindow(_settings, _paths, DiagnosticsText, () => CaptureInUse()?.Output(), () => _stage?.ReplayIntro(),
+            CheckForUpdatesAsync);
         _settingsWindow.ShowTab(tab);
     }
 
@@ -594,6 +608,62 @@ public sealed class AppController : IDisposable
         _versionsWindow.Show();
         if (_versionsWindow.WindowState == WindowState.Minimized) _versionsWindow.WindowState = WindowState.Normal;
         _versionsWindow.Activate();
+    }
+
+    // MARK: Updates
+
+    /// <summary>Quiet: a new version shows as a notification (once) and in the tray menu.</summary>
+    private async Task CheckInBackgroundAsync()
+    {
+        if (!_settings.CheckUpdatesAutomatically || _updating) return;
+        try
+        {
+            if (await Updates.CheckAsync(_settings.UpdateSource) is not { } update) return;
+            var version = Updates.Display(update);
+            SetText(_updateItem, $"Update to Sika {version}…");
+            if (_announcedUpdate == version) return;
+            _announcedUpdate = version;
+            Log.Info($"app: update {version} is available");
+            _tray?.ShowNotification("Sika update available", $"Version {version}. Open the Sika tray menu to install it.");
+        }
+        catch (Exception e) { Log.Info($"app: update check failed: {e.Message}"); }
+    }
+
+    /// <summary>Asked for by the user (tray menu or Settings): offers to install. Returns what to tell them.</summary>
+    private async Task<string> CheckForUpdatesAsync()
+    {
+        if (!Updates.IsInstalled) return "Updates work only in the installed app (not a development build).";
+        if (_updating) return "Already checking…";
+        _updating = true;
+        var source = _settings.UpdateSource;
+        try
+        {
+            if (await Updates.CheckAsync(source) is not { } update)
+            {
+                SetText(_updateItem, "Check for Updates…");
+                return Tell("Sika is up to date.");
+            }
+            var version = Updates.Display(update);
+            SetText(_updateItem, $"Update to Sika {version}…");
+            if (MessageBox.Show($"Sika {version} is available. Install it and restart Sika now?", "Sika",
+                    MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return $"Sika {version} is available.";
+            await Updates.InstallAsync(source, update);
+            return "Restarting…";
+        }
+        catch (Exception e)
+        {
+            Log.Info($"app: update failed: {e.Message}");
+            return Tell($"Update failed: {e.Message}");
+        }
+        finally { _updating = false; }
+
+        // The Settings window shows the answer itself; from the tray menu a box does.
+        string Tell(string message)
+        {
+            if (_settingsWindow is not { IsActive: true }) MessageBox.Show(message, "Sika");
+            return message;
+        }
     }
 
     // MARK: Actions

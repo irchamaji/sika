@@ -11,21 +11,23 @@ final class SettingsWindowController {
     private var window: NSWindow?
     private let settings: AppSettings
     private let paths: AppPaths
+    private let updater: AppUpdater
     private let selection = Selection()
     /// Builds the diagnostics text (set by AppDelegate).
     var diagnostics: () -> String = { "" }
     /// Plays the lyrics window's intro animation again (set by AppDelegate).
     var replayStageIntro: () -> Void = {}
 
-    init(settings: AppSettings, paths: AppPaths) {
+    init(settings: AppSettings, paths: AppPaths, updater: AppUpdater) {
         self.settings = settings
         self.paths = paths
+        self.updater = updater
     }
 
     func show(_ tab: Tab? = nil) {
         if let tab { selection.tab = tab }
         if window == nil {
-            let view = SettingsView(settings: settings, paths: paths, selection: selection,
+            let view = SettingsView(settings: settings, paths: paths, updater: updater, selection: selection,
                                     diagnostics: { [weak self] in self?.diagnostics() ?? "" },
                                     replayStageIntro: { [weak self] in self?.replayStageIntro() })
             let w = NSWindow(contentViewController: NSHostingController(rootView: view))
@@ -43,6 +45,7 @@ final class SettingsWindowController {
 struct SettingsView: View {
     @ObservedObject var settings: AppSettings
     let paths: AppPaths
+    let updater: AppUpdater
     @ObservedObject var selection: SettingsWindowController.Selection
     let diagnostics: () -> String
     let replayStageIntro: () -> Void
@@ -53,7 +56,7 @@ struct SettingsView: View {
             PanelTab(settings: settings).tabItem { Label("Lyrics Panel", systemImage: "text.bubble") }.tag(SettingsWindowController.Tab.panel)
             StageTab(settings: settings, replayIntro: replayStageIntro).tabItem { Label("Lyrics Window", systemImage: "music.note.tv") }.tag(SettingsWindowController.Tab.stage)
             ShortcutsTab().tabItem { Label("Shortcuts", systemImage: "keyboard") }.tag(SettingsWindowController.Tab.shortcuts)
-            AboutTab(settings: settings, paths: paths, diagnostics: diagnostics).tabItem { Label("About", systemImage: "info.circle") }.tag(SettingsWindowController.Tab.about)
+            AboutTab(settings: settings, paths: paths, updater: updater, diagnostics: diagnostics).tabItem { Label("About", systemImage: "info.circle") }.tag(SettingsWindowController.Tab.about)
         }
         .frame(width: 560, height: 640)
         .padding(.top, 8)
@@ -253,6 +256,7 @@ private struct ShortcutsTab: View {
 private struct AboutTab: View {
     @ObservedObject var settings: AppSettings
     let paths: AppPaths
+    let updater: AppUpdater
     let diagnostics: () -> String
     @State private var copied = false
 
@@ -264,6 +268,13 @@ private struct AboutTab: View {
                                                       "pearDesktop": "Pear Desktop, else Shazam (system audio)"][settings.listenMode.rawValue]!)
                 LabeledContent("Lyrics", value: "LRCLIB + your own .lrc files")
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")
+            }
+            if updater.isAvailable {
+                Section("Updates") {
+                    Toggle("Check for updates automatically", isOn: Binding(
+                        get: { updater.checksAutomatically }, set: { updater.checksAutomatically = $0 }))
+                    Button("Check for Updates…") { updater.checkForUpdates() }
+                }
             }
             Section("Folders") {
                 Button("Open My Lyrics Folder") { open(paths.localLyrics) }
