@@ -15,6 +15,8 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+## [0.9.11+24] - 2026-12-08
+
 ### Added
 - **GitHub releases**: `scripts/release-github.sh` publishes the tagged build
   on GitHub with both installers, `Sika-mac.dmg` (Mac) and
