@@ -15,6 +15,8 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
 
 ## [Unreleased]
 
+## [0.10.0+25] - 2026-12-08
+
 ### Added
 - **In-app updates** (Mac, Sparkle): Sika checks the latest GitHub release at
   start and about once a day, and installs when you agree. Menu → Check for
