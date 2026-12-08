@@ -17,6 +17,14 @@ public enum PanelFontDesign { Rounded, Standard, Serif, Monospaced }
 /// otherwise what the PC plays, through Shazam.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ListenMode>))]
 public enum ListenMode { SystemAudio, Microphone, Both, PearDesktop }
+[JsonConverter(typeof(JsonStringEnumConverter<StageBackground>))]
+public enum StageBackground { Artwork, Gradient, Solid }
+/// <summary>Where the lyrics window keeps the current line: its centre at 36 % or 50 % of the window height.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<StageLinePosition>))]
+public enum StageLinePosition { Upper, Middle }
+/// <summary>How the lyrics window's title card turns into the lyrics when the first line starts.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<StageIntro>))]
+public enum StageIntro { Rise, Fade, Zoom, None }
 
 /// <summary>All user preferences (the Mac's AppSettings), saved as JSON in %APPDATA%\Sika\settings.json.
 /// Observed by the panel and the Settings window; every change is saved and applied live.</summary>
@@ -75,9 +83,51 @@ public sealed class AppSettings : INotifyPropertyChanged
     private bool _panelShowControls = true;
     public bool PanelShowControls { get => _panelShowControls; set => Set(ref _panelShowControls, value); }
 
+    // Lyrics window (every line, large, full screen capable; the Mac's "stage")
+    /// <summary>Off by default; the window's own close button turns it off again.</summary>
+    private bool _stageVisible;
+    public bool StageVisible { get => _stageVisible; set => Set(ref _stageVisible, value); }
+    private double _stageFontSize = 44;
+    public double StageFontSize { get => _stageFontSize; set => Set(ref _stageFontSize, Math.Clamp(value, 20, 120)); }
+    private PanelFontDesign _stageFontDesign = PanelFontDesign.Standard;
+    public PanelFontDesign StageFontDesign { get => _stageFontDesign; set => Set(ref _stageFontDesign, value); }
+    private bool _stageBold = true;
+    public bool StageBold { get => _stageBold; set => Set(ref _stageBold, value); }
+    private PanelAlignment _stageAlignment = PanelAlignment.Leading;
+    public PanelAlignment StageAlignment { get => _stageAlignment; set => Set(ref _stageAlignment, value); }
+    /// <summary>Space between lines, as a multiple of the font size.</summary>
+    private double _stageLineSpacing = 0.55;
+    public double StageLineSpacing { get => _stageLineSpacing; set => Set(ref _stageLineSpacing, Math.Clamp(value, 0.15, 1.5)); }
+    private string _stageTextColor = "#FFFFFFFF";
+    public string StageTextColor { get => _stageTextColor; set => Set(ref _stageTextColor, value); }
+    /// <summary>How visible the lines that aren't being sung are (0…1).</summary>
+    private double _stageInactiveOpacity = 0.35;
+    public double StageInactiveOpacity { get => _stageInactiveOpacity; set => Set(ref _stageInactiveOpacity, Math.Clamp(value, 0.1, 0.8)); }
+    /// <summary>Blur the other lines, more the further they are from the current one.</summary>
+    private bool _stageBlurInactive = true;
+    public bool StageBlurInactive { get => _stageBlurInactive; set => Set(ref _stageBlurInactive, value); }
+    private StageLinePosition _stageLinePosition = StageLinePosition.Upper;
+    public StageLinePosition StageLinePosition { get => _stageLinePosition; set => Set(ref _stageLinePosition, value); }
+    private bool _stageShowPronunciation = true;
+    public bool StageShowPronunciation { get => _stageShowPronunciation; set => Set(ref _stageShowPronunciation, value); }
+    /// <summary>Song title, artist and artwork in the top-left corner.</summary>
+    private bool _stageShowHeader = true;
+    public bool StageShowHeader { get => _stageShowHeader; set => Set(ref _stageShowHeader, value); }
+    private StageBackground _stageBackground = StageBackground.Artwork;
+    public StageBackground StageBackground { get => _stageBackground; set => Set(ref _stageBackground, value); }
+    private string _stageBackgroundColor = "#FF1C1C2E";
+    public string StageBackgroundColor { get => _stageBackgroundColor; set => Set(ref _stageBackgroundColor, value); }
+    /// <summary>Darkens the artwork / gradient so the text stays readable (0…0.9).</summary>
+    private double _stageBackgroundDim = 0.35;
+    public double StageBackgroundDim { get => _stageBackgroundDim; set => Set(ref _stageBackgroundDim, Math.Clamp(value, 0, 0.9)); }
+    private StageIntro _stageIntro = StageIntro.Rise;
+    public StageIntro StageIntro { get => _stageIntro; set => Set(ref _stageIntro, value); }
+
     // Window positions (device-independent pixels); null = default place.
     public double[]? PanelBounds { get; set; }
     public double[]? LyricsWindowBounds { get; set; }
+    /// <summary>The lyrics window (stage) in a window; its full-screen frame is never saved.</summary>
+    public double[]? StageBounds { get; set; }
 
     /// <summary>Where Velopack looks for updates (a folder or URL with the releases); empty = no update checks.</summary>
     private string _updateSource = "";
@@ -90,6 +140,16 @@ public sealed class AppSettings : INotifyPropertyChanged
         PanelTextColor = "#FFFFFFFF"; PanelSecondaryColor = "#FFD9D9D9";
         PanelBackground = PanelBackground.Blur; PanelBackgroundColor = "#FF000000"; PanelBackgroundOpacity = 0.55;
         PanelAlignment = PanelAlignment.Center;
+    }
+
+    /// <summary>The lyrics window back to its default look (keeps its size and position).</summary>
+    public void ResetStageAppearance()
+    {
+        StageFontSize = 44; StageFontDesign = PanelFontDesign.Standard; StageBold = true; StageAlignment = PanelAlignment.Leading;
+        StageLineSpacing = 0.55; StageTextColor = "#FFFFFFFF"; StageInactiveOpacity = 0.35; StageBlurInactive = true;
+        StageLinePosition = StageLinePosition.Upper; StageShowPronunciation = true; StageShowHeader = true;
+        StageBackground = StageBackground.Artwork; StageBackgroundColor = "#FF1C1C2E"; StageBackgroundDim = 0.35;
+        StageIntro = StageIntro.Rise;
     }
 
     public static AppSettings Load(AppPaths paths)
@@ -143,9 +203,15 @@ public sealed class AppSettings : INotifyPropertyChanged
     [JsonIgnore] public Color SecondaryColor => ParseColor(PanelSecondaryColor, Color.FromRgb(0xD9, 0xD9, 0xD9));
     [JsonIgnore] public Color BackgroundColor => ParseColor(PanelBackgroundColor, Colors.Black);
 
+    [JsonIgnore] public FontFamily StageFontFamily => FamilyFor(StageFontDesign);
+    [JsonIgnore] public Color StageText => ParseColor(StageTextColor, Colors.White);
+    [JsonIgnore] public Color StageBackdrop => ParseColor(StageBackgroundColor, Color.FromRgb(0x1C, 0x1C, 0x2E));
+
     /// <summary>Fallback lists cover Japanese, Korean and Chinese. Windows has no rounded system font, so
     /// "Rounded" uses Segoe UI Variable Display (the closest built-in look).</summary>
-    [JsonIgnore] public FontFamily FontFamily => new(PanelFontDesign switch
+    [JsonIgnore] public FontFamily FontFamily => FamilyFor(PanelFontDesign);
+
+    public static FontFamily FamilyFor(PanelFontDesign design) => new(design switch
     {
         PanelFontDesign.Serif => "Georgia, Cambria, Yu Mincho, Batang, SimSun",
         PanelFontDesign.Monospaced => "Cascadia Mono, Consolas, MS Gothic, GulimChe, NSimSun",

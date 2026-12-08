@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using H.NotifyIcon;
 using Sika.App.Panel;
+using Sika.App.Stage;
 using Sika.App.Windows;
 using Sika.Core.Audio;
 using Sika.Core.Player;
@@ -31,6 +32,8 @@ public sealed class AppController : IDisposable
     private LyricsPanelWindow _panel = null!;
     private SettingsWindow? _settingsWindow;
     private LyricsWindow? _lyricsWindow;
+    private LyricsStageWindow? _stage;
+    private LyricsVersionsWindow? _versionsWindow;
 
     // Menu items that change
     private readonly ContextMenu _menu = new();
@@ -44,7 +47,7 @@ public sealed class AppController : IDisposable
     private readonly MenuItem _adjustItem = new() { Header = "Adjust Lyrics" };
     private readonly MenuItem _sourceItem = Info("");
     private MenuItem _earlierItem = null!, _laterItem = null!, _resetOffsetItem = null!, _instrumentalItem = null!, _reloadItem = null!;
-    private MenuItem _panelToggle = null!, _pronunciationToggle = null!;
+    private MenuItem _panelToggle = null!, _stageToggle = null!, _pronunciationToggle = null!, _versionsItem = null!;
     private MenuItem _pauseItem = null!, _reidentifyItem = null!;
     /// <summary>The user paused listening: no engine runs, nothing is captured or sent. Not saved; Sika listens again at launch.</summary>
     private bool _listeningPaused;
@@ -82,6 +85,7 @@ public sealed class AppController : IDisposable
             OpenSoundSettings = OpenFixSettings,
             OpenSettings = () => ShowSettings(SettingsWindow.Tab.Panel),
             OpenLyricsWindow = ShowLyricsWindow,
+            FindVersions = ShowVersions,
         };
         _panel = new LyricsPanelWindow(_settings, actions);
 
@@ -104,11 +108,17 @@ public sealed class AppController : IDisposable
 
         StartEngine();
         Render(_engine?.Snapshot ?? new NowPlaying());
+        SetStageVisible(_settings.StageVisible);
 
         foreach (var w in _options.Show)
         {
             if (w == "settings") ShowSettings(SettingsWindow.Tab.Panel);
             if (w == "lyrics") ShowLyricsWindow();
+            if (w == "stage") _settings.StageVisible = true;
+            if (w == "stage-full-screen") { _settings.StageVisible = true; _stage?.SetFullScreen(true, animated: false); }
+            if (w is "stage-appearance" or "stage-versions") { _settings.StageVisible = true; _stage?.OpenPopup(w == "stage-versions"); }
+            if (w == "settings-stage") ShowSettings(SettingsWindow.Tab.Stage);
+            if (w == "versions") ShowVersions();
         }
         if (_options.ScreenshotDir is { } dir) _ = Screenshots.RunAsync(dir, _options, _panel, () => _engine?.Snapshot);
     }
@@ -145,6 +155,9 @@ public sealed class AppController : IDisposable
 
         // This song
         _menu.Items.Add(Item("Show All Lyrics…", ShowLyricsWindow));
+        _versionsItem = Item("Find Another Version…", ShowVersions);
+        _versionsItem.ToolTip = "Wrong lyrics or timing? Pick another version from LRCLIB";
+        _menu.Items.Add(_versionsItem);
         _reidentifyItem = Item("Re-identify Song", Reidentify);
         _menu.Items.Add(_reidentifyItem);
         _earlierItem = Item("Lyrics Earlier (+0.25 s)", () => _engine?.AdjustOffset(0.25));
@@ -166,7 +179,10 @@ public sealed class AppController : IDisposable
             _settings.PanelShowPronunciation = on;
         }, checkable: true);
         _pronunciationToggle.ToolTip = "Romanised Japanese, Korean and Chinese lyrics";
+        _stageToggle = Item("Show Lyrics Window", () => _settings.StageVisible = !_settings.StageVisible, checkable: true);
+        _stageToggle.ToolTip = "Every line, large, in a window you can make full screen";
         _menu.Items.Add(_panelToggle);
+        _menu.Items.Add(_stageToggle);
         _menu.Items.Add(_pronunciationToggle);
         _menu.Items.Add(new Separator());
 
@@ -216,6 +232,7 @@ public sealed class AppController : IDisposable
     private void SyncToggles()
     {
         _panelToggle.IsChecked = _settings.PanelVisible;
+        _stageToggle.IsChecked = _settings.StageVisible;
         _pronunciationToggle.IsChecked = _settings.ShowPronunciation && _settings.PanelShowPronunciation;
         foreach (var (mode, i) in _listenItems) i.IsChecked = _settings.ListenMode == mode;
     }
@@ -340,6 +357,11 @@ public sealed class AppController : IDisposable
             RestartEngine();
         _engine?.SetTrackingInterval(_settings.RecognitionInterval);
         _panel.ApplySettings();
+        SetStageVisible(_settings.StageVisible);
+        if (e.PropertyName is { } name && name.StartsWith("Stage", StringComparison.Ordinal) && name is not (nameof(AppSettings.StageVisible) or nameof(AppSettings.StageBounds)))
+            _stage?.ApplySettings();
+        // Picking another intro animation plays it right away, so the choice is visible.
+        if (e.PropertyName == nameof(AppSettings.StageIntro)) Application.Current.Dispatcher.BeginInvoke(() => _stage?.ReplayIntro());
         SyncToggles();
         Refresh();
         _lyricsWindow?.Update(_last);
@@ -381,7 +403,7 @@ public sealed class AppController : IDisposable
         _adjustItem.Header = np.LyricsOffset == 0 ? "Adjust Lyrics" : $"Adjust Lyrics ({np.LyricsOffset:+0.00;-0.00} s)";
         _adjustItem.IsEnabled = hasTrack;
         SetText(_sourceItem, np.Lyrics is { } src ? $"Source: {src.Source}" : "No lyrics source");
-        foreach (var i in new[] { _earlierItem, _laterItem, _instrumentalItem, _reloadItem }) i.IsEnabled = hasTrack;
+        foreach (var i in new[] { _earlierItem, _laterItem, _instrumentalItem, _reloadItem, _versionsItem }) i.IsEnabled = hasTrack;
         _resetOffsetItem.IsEnabled = hasTrack && np.LyricsOffset != 0;
         _instrumentalItem.IsChecked = np.IsInstrumental;
 
@@ -396,6 +418,7 @@ public sealed class AppController : IDisposable
         _last = np;
         Refresh();
         _lyricsWindow?.Update(np);
+        _versionsWindow?.Update(np);
         SetAnimating(np.IsIdentifying);
     }
 
@@ -426,6 +449,7 @@ public sealed class AppController : IDisposable
         }
         var o = new PanelContent.Options { ShowNextLine = _settings.PanelShowNextLine, ShowPronunciation = _settings.PanelShowPronunciation };
         _panel.Update(PanelContent.Make(_last, o, _songShownAt));
+        _stage?.Update(_last, _songShownAt, _listeningPaused);
     }
 
     /// <summary>Pulsing waveform while identifying; a plain note otherwise.</summary>
@@ -481,7 +505,7 @@ public sealed class AppController : IDisposable
             $"lyrics: {(s.Lyrics is { } l ? $"{l.Source}, {l.Lines.Count} lines, synced={l.IsSynced}" : "none")}{(s.IsInstrumental ? ", instrumental" : "")}",
             $"pronunciation: ICU {Sika.Core.Lyrics.Icu.LibraryName ?? "missing"}",
             $"media controls: {(_settings.ListenMode == ListenMode.Microphone ? "not used (microphone)" : _settings.UseMediaControls ? _media?.Current?.ToString() ?? "no session" : "off")}",
-            $"settings: interval {(int)_settings.RecognitionInterval} s, panel {(_settings.PanelVisible ? "on" : "off")}, pronunciation {(_settings.ShowPronunciation ? "on" : "off")}",
+            $"settings: interval {(int)_settings.RecognitionInterval} s, panel {(_settings.PanelVisible ? "on" : "off")}, lyrics window {(_settings.StageVisible ? "on" : "off")}, pronunciation {(_settings.ShowPronunciation ? "on" : "off")}",
             "",
             "--- last log lines ---",
             "",
@@ -507,7 +531,7 @@ public sealed class AppController : IDisposable
 
     private void ShowSettings(SettingsWindow.Tab? tab)
     {
-        _settingsWindow ??= new SettingsWindow(_settings, _paths, DiagnosticsText, () => CaptureInUse()?.Output());
+        _settingsWindow ??= new SettingsWindow(_settings, _paths, DiagnosticsText, () => CaptureInUse()?.Output(), () => _stage?.ReplayIntro());
         _settingsWindow.ShowTab(tab);
     }
 
@@ -523,12 +547,53 @@ public sealed class AppController : IDisposable
                 Reload = () => _engine?.ReloadLyrics(),
                 SetInstrumental = on => _engine?.SetInstrumental(on),
                 Reidentify = Reidentify,
+                FindVersions = ShowVersions,
             }, () => _engine?.Snapshot.Position ?? 0);
             _lyricsWindow.Closed += (_, _) => _lyricsWindow = null;
         }
         _lyricsWindow.Update(_last);
         _lyricsWindow.Show();
         _lyricsWindow.Activate();
+    }
+
+    /// <summary>The tray toggle (AppSettings.StageVisible) is the one switch: closing the lyrics window turns the
+    /// setting off, and the setting shows or hides the window.</summary>
+    private void SetStageVisible(bool on)
+    {
+        if (!on)
+        {
+            if (_stage is { IsVisible: true } s) s.HideStage();
+            return;
+        }
+        if (_stage is null)
+        {
+            _stage = new LyricsStageWindow(_settings, new StageActions
+            {
+                OpenFixSettings = OpenFixSettings,
+                Earlier = () => _engine?.AdjustOffset(0.25),
+                Later = () => _engine?.AdjustOffset(-0.25),
+                UseLyrics = l => _engine?.UseLyrics(l),
+                Close = () => _settings.StageVisible = false,
+            }, () => _engine?.Snapshot.Position ?? 0);
+            _stage.Update(_last, _songShownAt, _listeningPaused);
+        }
+        if (_stage.IsVisible) return;
+        _stage.Show();
+        _stage.Activate();
+    }
+
+    /// <summary>Find Another Version… (tray menu, the panel's button, Show All Lyrics…).</summary>
+    private void ShowVersions()
+    {
+        if (_versionsWindow is null)
+        {
+            _versionsWindow = new LyricsVersionsWindow(l => _engine?.UseLyrics(l));
+            _versionsWindow.Closed += (_, _) => _versionsWindow = null;
+        }
+        _versionsWindow.Update(_last);
+        _versionsWindow.Show();
+        if (_versionsWindow.WindowState == WindowState.Minimized) _versionsWindow.WindowState = WindowState.Normal;
+        _versionsWindow.Activate();
     }
 
     // MARK: Actions

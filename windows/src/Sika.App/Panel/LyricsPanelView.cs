@@ -19,6 +19,7 @@ public sealed class PanelActions
     public Action OpenSoundSettings { get; init; } = () => { };
     public Action OpenSettings { get; init; } = () => { };
     public Action OpenLyricsWindow { get; init; } = () => { };
+    public Action FindVersions { get; init; } = () => { };
 }
 
 /// <summary>
@@ -62,6 +63,7 @@ public sealed class LyricsPanelView : Grid
             ("", "Lyrics later (−0.25 s)", () => _actions.Later()),
             ("", "Lyrics earlier (+0.25 s)", () => _actions.Earlier()),
             ("", "Show all lyrics", () => _actions.OpenLyricsWindow()),
+            ("", "Find another version of the lyrics", () => _actions.FindVersions()),
             ("", "Panel appearance…", () => _actions.OpenSettings()),
             ("", "Hide panel", () => _actions.Hide()),
         })

@@ -167,3 +167,52 @@ public class PanelContentTests
         Assert.NotEqual(PanelContent.Make(Np(0), songShownAt: T0, now: T0), PanelContent.Make(Np(2), songShownAt: T0, now: T0));
     }
 }
+
+// MARK: - Lyrics window lead-in
+
+public class LyricsLeadInTests
+{
+    private static readonly DateTime T0 = DateTime.UnixEpoch.AddSeconds(70_000);
+
+    /// <summary>An empty marker at 0 s, the first words at 20 s (a long instrumental intro).</summary>
+    private static NowPlaying Np(int? line, double at, double offset = 0, string lrc = "[00:00]\n[00:20]First words\n[00:25]Second") => new()
+    {
+        Status = PlaybackStatus.Tracking,
+        Track = new RecognizedTrack("lead", "Song lead", "Artist", null, null, null, 0),
+        Lyrics = new Lyrics.Lyrics("t", LrcParser.Parse(lrc), null),
+        LineIndex = line,
+        Position = at,
+        LyricsOffset = offset,
+    };
+
+    [Fact]
+    public void TitleUntilOneSecondBeforeTheFirstWords()
+    {
+        var shown = T0.AddSeconds(-60);                                  // the song has been on screen a while
+        Assert.True(LyricsLeadIn.ShowsTitle(Np(0, 5), null, shown, T0));
+        Assert.True(LyricsLeadIn.ShowsTitle(Np(0, 18.9), null, shown, T0));
+        Assert.False(LyricsLeadIn.ShowsTitle(Np(0, 19.1), null, shown, T0));
+        Assert.Null(LyricsLeadIn.LitLine(Np(0, 19.5)));                  // first line on screen, not lit yet
+        Assert.Equal(1, LyricsLeadIn.LitLine(Np(1, 20.1)));
+        // The live position wins over the snapshot's; the offset moves the moment too.
+        Assert.False(LyricsLeadIn.ShowsTitle(Np(0, 5), 19.5, shown, T0));
+        Assert.False(LyricsLeadIn.ShowsTitle(Np(0, 17.5, offset: 2), null, shown, T0));
+    }
+
+    [Fact]
+    public void SongThatSingsAtOnceShowsItsLinesAtOnce()
+    {
+        var s = Np(null, 0.2, lrc: "[00:00.50]Straight in\n[00:03]Next");
+        Assert.False(LyricsLeadIn.ShowsTitle(s, null, T0, T0));
+        Assert.Null(LyricsLeadIn.LitLine(s));
+    }
+
+    [Fact]
+    public void RecognisedInABreakKeepsTheTitleBriefly()
+    {
+        const string lrc = "[00:10]One\n[00:40]\n[01:00]Two";
+        Assert.True(LyricsLeadIn.ShowsTitle(Np(1, 45, lrc: lrc), null, T0, T0.AddSeconds(2)));
+        Assert.False(LyricsLeadIn.ShowsTitle(Np(1, 50, lrc: lrc), null, T0, T0.AddSeconds(9)));
+        Assert.False(LyricsLeadIn.ShowsTitle(Np(0, 12, lrc: lrc), null, T0, T0));   // mid-line: lines at once
+    }
+}

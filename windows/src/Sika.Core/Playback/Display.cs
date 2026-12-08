@@ -265,3 +265,41 @@ public static class CaptureHealth
             _ => !heardSound && silentFor >= unknownAfter,                    // never heard anything at all
         };
 }
+
+/// <summary>
+/// When the lyrics window shows the song's title card instead of the lines. Pure (unit-tested).
+/// Before the first line with words: the title, until LeadIn seconds before that line, so the
+/// reader sees the first line coming. A song that starts singing at once shows its lines at once.
+/// A song recognised during an instrumental break keeps its title for MenuBarText.TitleSeconds.
+/// </summary>
+public static class LyricsLeadIn
+{
+    /// <summary>Seconds the first line is on screen (not yet lit) before it is sung.</summary>
+    public const double LeadIn = 1;
+
+    /// <summary>Index of the first line with words (null = no synced words at all).</summary>
+    public static int? FirstWords(Lyrics.Lyrics? lyrics)
+    {
+        if (lyrics is null) return null;
+        for (var i = 0; i < lyrics.Lines.Count; i++) if (lyrics.Lines[i].Text.Length > 0) return i;
+        return null;
+    }
+
+    /// <summary><paramref name="position"/> = song position now (the snapshot's own when null).</summary>
+    public static bool ShowsTitle(NowPlaying np, double? position, DateTime? songShownAt, DateTime now)
+    {
+        if (np.Track is null || np.Lyrics is not { IsSynced: true } lyrics || np.IsInstrumental
+            || FirstWords(lyrics) is not { } first) return true;
+        if ((np.LineIndex ?? -1) < first)
+        {
+            var untilFirst = lyrics.Lines[first].Time - ((position ?? np.Position) + np.LyricsOffset);
+            return untilFirst > LeadIn;
+        }
+        var inTitleWindow = songShownAt is { } shown && (now - shown).TotalSeconds < MenuBarText.TitleSeconds;
+        return np.CurrentLine is { Text.Length: 0 } && inTitleWindow;
+    }
+
+    /// <summary>The line that is lit: null while the first line with words is still coming (lead-in).</summary>
+    public static int? LitLine(NowPlaying np) =>
+        np.LineIndex is { } i && FirstWords(np.Lyrics) is { } first && i >= first ? i : null;
+}

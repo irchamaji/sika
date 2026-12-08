@@ -20,6 +20,7 @@ public sealed class LyricsWindowActions
     public Action Reload { get; init; } = () => { };
     public Action<bool> SetInstrumental { get; init; } = _ => { };
     public Action Reidentify { get; init; } = () => { };
+    public Action FindVersions { get; init; } = () => { };
 }
 
 /// <summary>One row in the lyrics list.</summary>
@@ -47,7 +48,7 @@ public sealed class LineRow : INotifyPropertyChanged
 
 /// <summary>The full-lyrics window (the Mac's LyricsWindowView): every line with timestamps and pronunciation,
 /// the current line highlighted with auto-scroll (Follow), click a line to sync, a timing editor, and
-/// Choose Other Lyrics.</summary>
+/// Find Another Version.</summary>
 public partial class LyricsWindow : Window
 {
     private readonly AppSettings _settings;
@@ -140,7 +141,7 @@ public partial class LyricsWindow : Window
         }
         else
         {
-            ShowPlaceholder("No lyrics found", "Try “Choose Other Lyrics…” to search LRCLIB, or add your own .lrc file.");
+            ShowPlaceholder("No lyrics found", "Try “Find Another Version…” to search LRCLIB, or add your own .lrc file.");
         }
     }
 
@@ -214,12 +215,7 @@ public partial class LyricsWindow : Window
     private void Reidentify_Click(object sender, RoutedEventArgs e) => _actions.Reidentify();
     private void Instrumental_Click(object sender, RoutedEventArgs e) => _actions.SetInstrumental(InstrumentalBox.IsChecked == true);
 
-    private void Choose_Click(object sender, RoutedEventArgs e)
-    {
-        if (_np.Track is not { } track) return;
-        var dialog = new ChooseLyricsWindow(track, _np.Lyrics?.Source) { Owner = this };
-        if (dialog.ShowDialog() == true && dialog.Chosen is { } lyrics) _actions.UseLyrics(lyrics);
-    }
+    private void Choose_Click(object sender, RoutedEventArgs e) => _actions.FindVersions();
 
     // MARK: Position
 

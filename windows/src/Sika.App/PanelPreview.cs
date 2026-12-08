@@ -55,7 +55,37 @@ internal static class PanelPreview
         // Tray icons, in the current taskbar colour.
         foreach (var (name, icon) in new[] { ("note", TrayIcons.Note(false)), ("note-dimmed", TrayIcons.Note(true)), ("note-slash", TrayIcons.NoteSlash()) })
             using (icon) using (var bmp = icon.ToBitmap()) bmp.Save(Path.Combine(dir, $"tray-{name}.png"), System.Drawing.Imaging.ImageFormat.Png);
-        return variants.Count + 3;
+        return variants.Count + 3 + RenderStage(dir);
+    }
+
+    /// <summary>The lyrics window (stage): title card, lyrics, Japanese centred, identifying, lead-in (the Mac's stage-*.png).</summary>
+    private static int RenderStage(string dir)
+    {
+        const string viva = "[00:13]I used to rule the world\n[00:17]Seas would rise when I gave the word\n[00:22]Now in the morning I sleep alone\n"
+            + "[00:27]Sweep the streets I used to own\n[00:32]I used to roll the dice";
+        static NowPlaying Np(string title, string artist, string lrc, int? line) => new()
+        {
+            Status = PlaybackStatus.Tracking,
+            Track = new RecognizedTrack("stage-" + title, title, artist, "Preview", null, null, 0),
+            Lyrics = new Sika.Core.Lyrics.Lyrics("preview", LrcParser.Parse(lrc), null).WithPronunciation(),
+            LineIndex = line,
+        };
+        var samples = new (string Name, NowPlaying State, bool Intro, PanelAlignment Align)[]
+        {
+            ("stage-1-intro", Np("Viva La Vida", "Coldplay", viva, null), true, PanelAlignment.Leading),
+            ("stage-2-lyrics", Np("Viva La Vida", "Coldplay", viva, 2), false, PanelAlignment.Leading),
+            ("stage-3-japanese-center", Np("夜に駆ける", "YOASOBI", "[00:01]沈むように溶けてゆくように\n[00:06]二人だけの空が広がる夜に\n[00:12]「さよなら」だけだった\n[00:16]その一言で全てが分かった", 1), false, PanelAlignment.Center),
+            ("stage-4-identifying", new NowPlaying { Status = PlaybackStatus.Searching, IsIdentifying = true }, true, PanelAlignment.Leading),
+            ("stage-5-lead-in", Np("Viva La Vida", "Coldplay", "[00:00]\n" + viva, 0), false, PanelAlignment.Leading),
+        };
+        foreach (var (name, state, intro, align) in samples)
+        {
+            var s = new AppSettings().Detached();
+            s.StageBackground = StageBackground.Gradient;
+            s.StageAlignment = align;
+            Save(Stage.LyricsStageWindow.Preview(s, state, intro, 960, 600), Path.Combine(dir, $"{name}.png"));
+        }
+        return samples.Length;
     }
 
     /// <summary>The panel over a colourful gradient, so transparency is visible.</summary>

@@ -9,7 +9,7 @@ namespace Sika.App;
 ///   --render-preview &lt;dir&gt;     render the lyrics panel with sample content to PNGs, then exit
 ///   --demo                       fake song and lyrics, no audio or network needed (for screenshots and UI checks)
 ///   --screenshot &lt;dir&gt; [--after N] [--count K] [--every S]   capture the screen (and the panel) as PNGs, then exit
-///   --show settings,lyrics       open these windows at start
+///   --show settings,lyrics       open these windows at start (also: stage = the lyrics window, stage-full-screen, stage-appearance, stage-versions, settings-stage, versions)
 /// </summary>
 public static class Program
 {

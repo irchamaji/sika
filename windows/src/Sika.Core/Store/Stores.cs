@@ -93,6 +93,40 @@ public sealed class TrackPrefsStore
         get { lock (_lock) return _prefs.TryGetValue(trackId, out var p) ? p with { } : new TrackPrefs(); }
     }
 
+    /// <summary>The same song under any id: a Shazam match, another YouTube video, another upload.
+    /// "song:&lt;primary artist&gt;|&lt;title without (feat.) / - Remastered&gt;", normalised.</summary>
+    public static string SongKey(RecognizedTrack track) =>
+        "song:" + Lyrics.LrclibProvider.Norm(Lyrics.LrclibProvider.PrimaryArtist(track.Artist)) + "|"
+        + Lyrics.LrclibProvider.Norm(Lyrics.LrclibProvider.CleanTitle(track.Title));
+
+    /// <summary>This exact track's prefs, else what was last set for the same song under another id.</summary>
+    public TrackPrefs PrefsFor(RecognizedTrack track)
+    {
+        lock (_lock)
+        {
+            if (_prefs.TryGetValue(track.Id, out var own)) return own with { };
+            if (_prefs.TryGetValue(SongKey(track), out var song)) return song with { };
+            return new TrackPrefs();
+        }
+    }
+
+    /// <summary>Changes the prefs shown for <paramref name="track"/> (see PrefsFor) and saves them under its id and its song key.</summary>
+    public void Update(RecognizedTrack track, Action<TrackPrefs> change)
+    {
+        var key = SongKey(track);
+        Dictionary<string, TrackPrefs> snapshot;
+        lock (_lock)
+        {
+            var p = _prefs.TryGetValue(track.Id, out var own) ? own with { }
+                : _prefs.TryGetValue(key, out var song) ? song with { } : new TrackPrefs();
+            change(p);
+            if (p.IsDefault) { _prefs.Remove(track.Id); _prefs.Remove(key); }   // don't store defaults
+            else { _prefs[track.Id] = p; _prefs[key] = p with { }; }
+            snapshot = new Dictionary<string, TrackPrefs>(_prefs);
+        }
+        JsonFile.Save(snapshot, _path);
+    }
+
     public void Update(string trackId, Action<TrackPrefs> change)
     {
         Dictionary<string, TrackPrefs> snapshot;
@@ -176,4 +210,12 @@ public sealed class LyricsCache(AppPaths paths)
     {
         try { File.Delete(PathFor(trackId)); } catch (IOException) { }
     }
+
+    // The lyrics the user picked for a song ("Find Another Version"). Kept per song (any id), never expire.
+
+    public void PutChoice(Lyrics.Lyrics lyrics, RecognizedTrack track, DateTime now) => Put(TrackPrefsStore.SongKey(track), lyrics, now);
+
+    public Lyrics.Lyrics? Choice(RecognizedTrack track) => Get(TrackPrefsStore.SongKey(track), DateTime.UtcNow)?.Lyrics;
+
+    public void RemoveChoice(RecognizedTrack track) => Remove(TrackPrefsStore.SongKey(track));
 }

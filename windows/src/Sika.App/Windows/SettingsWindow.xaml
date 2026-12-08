@@ -129,6 +129,17 @@
             </DockPanel>
         </TabItem>
 
+        <!-- Lyrics Window -->
+        <TabItem x:Name="StageTab" Header="Lyrics Window">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top" Margin="4,8,8,4">
+                    <CheckBox Content="Show the lyrics window" IsChecked="{Binding StageVisible}" Margin="0,4" />
+                    <TextBlock Style="{StaticResource Caption}" Text="Every line of the song, large. Full screen: double-click, F or F11; Esc leaves it. The Aa button in the window changes the look while you watch." />
+                </StackPanel>
+                <ScrollViewer x:Name="StageScroll" VerticalScrollBarVisibility="Auto" />
+            </DockPanel>
+        </TabItem>
+
         <!-- About -->
         <TabItem x:Name="AboutTab" Header="About">
             <ScrollViewer VerticalScrollBarVisibility="Auto">

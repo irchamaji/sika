@@ -153,6 +153,42 @@ public class StoreTests
     }
 
     [Fact]
+    public void TrackPrefsCarryOverToTheSameSongUnderAnotherId()
+    {
+        var paths = TempPaths();
+        static RecognizedTrack Song(string id, string title, string artist) => new(id, title, artist, null, null, null, 0);
+        var video = Song("yt:abc", "Viva La Vida", "Coldplay");
+        var a = new TrackPrefsStore(paths);
+        a.Update(video, p => p.LyricsOffset = -1.5);
+        // Another video, or a Shazam match, of the same song: same offset, saved forever.
+        var b = new TrackPrefsStore(paths);
+        Assert.Equal(-1.5, b.PrefsFor(Song("12345", "Viva la Vida (Remastered)", "Coldplay")).LyricsOffset);
+        Assert.Equal(-1.5, b.PrefsFor(Song("yt:xyz", "Viva La Vida", "Coldplay feat. Someone")).LyricsOffset);
+        Assert.Equal(new TrackPrefs(), b.PrefsFor(Song("9", "Yellow", "Coldplay")));
+        // A song tuned under its own id keeps its own value; adjusting starts from what is shown.
+        var shazam = Song("777", "Viva La Vida", "Coldplay");
+        b.Update(shazam, p => p.LyricsOffset += 0.25);
+        Assert.Equal(-1.25, b.PrefsFor(shazam).LyricsOffset);
+        Assert.Equal(-1.5, b.PrefsFor(video).LyricsOffset);
+    }
+
+    [Fact]
+    public async Task ChosenLyricsWinUnderAnyIdUntilReload()
+    {
+        var cache = new LyricsCache(TempPaths());
+        var upstream = new CountingProvider(new Lyrics.Lyrics("auto", [new LyricLine(1, "a")], null));
+        var p = new CachedLyricsProvider(upstream, cache);
+        var one = new RecognizedTrack("yt:1", "Song", "Band", null, null, null, 0);
+        var two = new RecognizedTrack("555", "Song", "Band", null, null, null, 0);
+        Assert.Equal("auto", (await p.LyricsForAsync(one))?.Source);
+        cache.PutChoice(new Lyrics.Lyrics("LRCLIB #9 picked", [new LyricLine(2, "b")], null), one, DateTime.UtcNow);
+        Assert.Equal("LRCLIB #9 picked", (await p.LyricsForAsync(one))?.Source);
+        Assert.Equal("LRCLIB #9 picked", (await p.LyricsForAsync(two))?.Source);
+        cache.RemoveChoice(two);
+        Assert.Equal("auto", (await p.LyricsForAsync(one))?.Source);
+    }
+
+    [Fact]
     public void HistoryDedupesCapsAndPersists()
     {
         var paths = TempPaths();

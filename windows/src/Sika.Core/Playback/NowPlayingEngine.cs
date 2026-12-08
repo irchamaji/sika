@@ -185,12 +185,13 @@ public sealed class NowPlayingEngine
     /// <summary>Shift lyrics for the current song (saved per song). Positive = lyrics earlier.</summary>
     public void AdjustOffset(double delta)
     {
-        if (Current.Track?.Id is not { } id) return;
+        if (Current.Track is not { } track) return;
+        var id = track.Id;
         var newValue = Math.Round((Current.LyricsOffset + delta) * 100, MidpointRounding.AwayFromZero) / 100;
         if (_prefs is not null)
         {
-            _prefs.Update(id, p => p.LyricsOffset = Math.Round((p.LyricsOffset + delta) * 100, MidpointRounding.AwayFromZero) / 100);
-            newValue = _prefs[id].LyricsOffset;
+            _prefs.Update(track, p => p.LyricsOffset = Math.Round((p.LyricsOffset + delta) * 100, MidpointRounding.AwayFromZero) / 100);
+            newValue = _prefs.PrefsFor(track).LyricsOffset;
         }
         Update(s => s with { LyricsOffset = newValue });
         Log.Info($"engine: lyrics offset {newValue:+0.00;-0.00;+0.00}s for {id}");
@@ -201,9 +202,10 @@ public sealed class NowPlayingEngine
     /// <summary>Set the current song's lyrics offset to an exact value (saved per song).</summary>
     public void SetOffset(double seconds)
     {
-        if (Current.Track?.Id is not { } id) return;
+        if (Current.Track is not { } track) return;
+        var id = track.Id;
         var value = LyricsTiming.Rounded(seconds);
-        _prefs?.Update(id, p => p.LyricsOffset = value);
+        _prefs?.Update(track, p => p.LyricsOffset = value);
         Update(s => s with { LyricsOffset = value });
         Log.Info($"engine: lyrics offset set to {value:+0.00;-0.00;+0.00}s for {id}");
     }
@@ -217,13 +219,15 @@ public sealed class NowPlayingEngine
     }
 
     /// <summary>Use these lyrics for the current song from now on (e.g. picked from LRCLIB candidates).
-    /// Saved in the lyrics cache, so they're used again next time the song plays.</summary>
+    /// Saved as the song's choice, so they're used again whenever the song plays (under any id).</summary>
     public void UseLyrics(Lyrics.Lyrics lyrics)
     {
-        if (Current.Track?.Id is not { } id) return;
+        if (Current.Track is not { } track) return;
+        var id = track.Id;
         _lyricsCache?.Put(id, lyrics, DateTime.UtcNow);
+        _lyricsCache?.PutChoice(lyrics, track, DateTime.UtcNow);
         var withPron = lyrics.WithPronunciation();
-        var userInstrumental = _prefs?[id].Instrumental ?? false;
+        var userInstrumental = _prefs?.PrefsFor(track).Instrumental ?? false;
         Update(s => s with { Lyrics = withPron, LineIndex = null, IsInstrumental = userInstrumental || lyrics.Instrumental });
         Log.Info($"engine: using lyrics {lyrics.Source} for {id}");
     }
@@ -231,16 +235,17 @@ public sealed class NowPlayingEngine
     /// <summary>Mark/unmark the current song as instrumental (saved per song).</summary>
     public void SetInstrumental(bool on)
     {
-        if (Current.Track?.Id is not { } id) return;
-        _prefs?.Update(id, p => p.Instrumental = on);
+        if (Current.Track is not { } track) return;
+        _prefs?.Update(track, p => p.Instrumental = on);
         Update(s => s with { IsInstrumental = on || (s.Lyrics?.Instrumental ?? false) });
     }
 
-    /// <summary>Forget cached lyrics for the current song and fetch again.</summary>
+    /// <summary>Forget cached lyrics (and the lyrics the user picked) for the current song and fetch again.</summary>
     public void ReloadLyrics()
     {
-        if (Current.Track?.Id is not { } id) return;
-        _lyricsCache?.Remove(id);
+        if (Current.Track is not { } track) return;
+        _lyricsCache?.Remove(track.Id);
+        _lyricsCache?.RemoveChoice(track);
         lock (_lock) _lyricsReloadRequested = true;
     }
 
@@ -477,7 +482,7 @@ public sealed class NowPlayingEngine
                         _resumedAt = null;                              // the fresh window is used up
                         _hintKeyAtTrack = _hintKey;
                         _resyncCandidate = null;
-                        var prefs = _prefs?[sw.Track.Id] ?? new TrackPrefs();
+                        var prefs = _prefs?.PrefsFor(sw.Track) ?? new TrackPrefs();
                         Update(s => s with
                         {
                             Track = sw.Track, Lyrics = null, LineIndex = null, Status = PlaybackStatus.Tracking,
@@ -553,7 +558,7 @@ public sealed class NowPlayingEngine
             _resyncCandidate = null;
             _userReidentifyPending = false;
             var t = song.Track;
-            var prefs = _prefs?[t.Id] ?? new TrackPrefs();
+            var prefs = _prefs?.PrefsFor(t) ?? new TrackPrefs();
             Update(s => s with
             {
                 Track = t, Lyrics = null, LineIndex = null, FollowingPlayer = true,
@@ -611,7 +616,7 @@ public sealed class NowPlayingEngine
             // Pronunciation for Japanese/Chinese/Korean/etc. lines (on-device, a few ms).
             var lyrics = (await _lyricsProvider.LyricsForAsync(track, ct).ConfigureAwait(false))?.WithPronunciation();
             if (Current.Track?.Id != track.Id) return;                 // song changed meanwhile
-            var userInstrumental = _prefs?[track.Id].Instrumental ?? false;
+            var userInstrumental = _prefs?.PrefsFor(track).Instrumental ?? false;
             Update(s => s with { Lyrics = lyrics, LineIndex = null, IsInstrumental = userInstrumental || (lyrics?.Instrumental ?? false) });
             Log.Info(lyrics is null ? "engine: no lyrics found"
                 : $"engine: lyrics from {lyrics.Source}: " +

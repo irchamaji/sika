@@ -20,6 +20,24 @@ Each installed or distributed build gets a git tag `v<version>+<build>`
   on GitHub with both installers, `Sika-mac.dmg` (Mac) and
   `Sika-win-Setup.exe` (Windows), plus the Velopack update files.
 - **MIT license** (`LICENSE`): Sika is open source.
+- **Lyrics window** (Windows), as on the Mac (0.8.0–0.9.10): tray → Show
+  Lyrics Window (off by default) opens every line of the song, large, Apple
+  Music style: title card before the first line (Rise / Fade / Zoom / None,
+  1 s lead-in), the current line in the upper third or middle, other lines
+  dimmed and blurred, a wave when the line changes (same ease curve), blurred
+  artwork / gradient / solid background, and a bottom bar (− / offset / +,
+  versions, Aa appearance, full screen, close) that fades when the mouse is
+  still. No title bar; drag to move. Full screen: double-click, F or F11
+  (Esc leaves) covers the screen and hides the taskbar. Settings → Lyrics
+  Window has the same appearance form with Replay. Debug: `--show stage`,
+  `stage-full-screen`, `stage-appearance`, `stage-versions`, `settings-stage`;
+  `--render-preview` writes `stage-*.png`.
+- **Find Another Version…** (Windows), as on the Mac (0.9.0): replaces Choose
+  Other Lyrics; in the tray menu, the panel buttons, Show All Lyrics… and the
+  lyrics window. One click uses a version and the list stays open.
+- **Timing and lyrics choice stick to the song** (Windows), as on the Mac:
+  per-song prefs and the picked version are also kept under an artist + title
+  key; Reload Lyrics forgets the pick. Tests mirror the Swift ones.
 - **README → Pear Desktop**: what the Pear Desktop (YouTube Music) link does,
   where to get Pear Desktop, and the setup steps; the release notes point to it.
 

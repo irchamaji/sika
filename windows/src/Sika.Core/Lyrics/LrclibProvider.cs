@@ -179,6 +179,7 @@ public sealed class CachedLyricsProvider(ILyricsProvider upstream, Store.LyricsC
 {
     public async Task<Lyrics?> LyricsForAsync(RecognizedTrack track, CancellationToken ct = default)
     {
+        if (cache.Choice(track) is { } chosen) return chosen;                 // the user's pick wins, under any id
         if (cache.Get(track.Id, DateTime.UtcNow) is { } cached) return cached.Lyrics;
         var fresh = await upstream.LyricsForAsync(track, ct).ConfigureAwait(false);
         cache.Put(track.Id, fresh, DateTime.UtcNow);

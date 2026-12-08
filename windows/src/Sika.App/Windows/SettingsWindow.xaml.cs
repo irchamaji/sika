@@ -10,11 +10,11 @@ using Sika.Windows;
 
 namespace Sika.App.Windows;
 
-/// <summary>The Settings window (the Mac's SettingsView): General, Lyrics Panel with a live preview, About.
+/// <summary>The Settings window (the Mac's SettingsView): General, Lyrics Panel with a live preview, Lyrics Window, About.
 /// Every control writes straight into <see cref="AppSettings"/>, which saves and applies live.</summary>
 public partial class SettingsWindow : Window
 {
-    public enum Tab { General, Panel, About }
+    public enum Tab { General, Panel, Stage, About }
 
     private readonly AppSettings _settings;
     private readonly AppPaths _paths;
@@ -22,7 +22,7 @@ public partial class SettingsWindow : Window
     private readonly Func<WasapiCaptureSource.OutputInfo?> _output;
     private readonly LyricsPanelView _preview;
 
-    public SettingsWindow(AppSettings settings, AppPaths paths, Func<string> diagnostics, Func<WasapiCaptureSource.OutputInfo?> output)
+    public SettingsWindow(AppSettings settings, AppPaths paths, Func<string> diagnostics, Func<WasapiCaptureSource.OutputInfo?> output, Action replayStageIntro)
     {
         InitializeComponent();
         _settings = settings;
@@ -51,6 +51,8 @@ public partial class SettingsWindow : Window
         }, new Point(0, 0), new Point(1, 1));
         PreviewHost.Child = _preview;
         _preview.SetContent(Sika.Core.Playback.PanelContent.Make(PanelPreview.SampleState()), animate: false);
+        // Replay shows only while the lyrics window is open.
+        StageScroll.Content = new StageAppearanceForm(settings, replayStageIntro, () => settings.StageVisible);
         settings.PropertyChanged += OnSettingsChanged;
         Closed += (_, _) => settings.PropertyChanged -= OnSettingsChanged;
         UpdateEnabledRows();
@@ -95,7 +97,7 @@ public partial class SettingsWindow : Window
 
     public void ShowTab(Tab? tab)
     {
-        if (tab is { } t) Tabs.SelectedItem = t switch { Tab.Panel => PanelTab, Tab.About => AboutTab, _ => GeneralTab };
+        if (tab is { } t) Tabs.SelectedItem = t switch { Tab.Panel => PanelTab, Tab.Stage => StageTab, Tab.About => AboutTab, _ => GeneralTab };
         var o = _output();
         OutputText.Text = o is null ? "No audio device is being captured." : $"Listening to: {o.Device} ({o.Format}){(o.Muted ? " — muted" : "")}";
         LoginBox.IsChecked = LoginItem.IsEnabled;

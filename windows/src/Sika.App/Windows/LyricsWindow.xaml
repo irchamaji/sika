@@ -49,7 +49,7 @@
                 <TextBlock x:Name="SourceText" FontSize="12" Opacity="0.7" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 <CheckBox x:Name="InstrumentalBox" Grid.Column="1" Content="Instrumental" Margin="8,0" VerticalAlignment="Center" Click="Instrumental_Click" />
                 <Button Grid.Column="2" Content="Reload" Margin="0,0,8,0" Click="Reload_Click" />
-                <Button Grid.Column="3" Content="Choose Other Lyrics…" Click="Choose_Click" />
+                <Button Grid.Column="3" Content="Find Another Version…" Click="Choose_Click" />
             </Grid>
             <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" Text="Tip: click the line that's being sung right now to sync the lyrics to it." />
         </StackPanel>
@@ -98,7 +98,7 @@
 
             <ScrollViewer x:Name="PlainScroll" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
                 <StackPanel Margin="16">
-                    <TextBlock Opacity="0.7" Margin="0,0,0,10" Text="These lyrics aren't synced. Try “Choose Other Lyrics…”." TextWrapping="Wrap" />
+                    <TextBlock Opacity="0.7" Margin="0,0,0,10" Text="These lyrics aren't synced. Try “Find Another Version…”." TextWrapping="Wrap" />
                     <TextBox x:Name="PlainText" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" />
                 </StackPanel>
             </ScrollViewer>
